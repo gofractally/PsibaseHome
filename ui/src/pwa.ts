@@ -261,9 +261,7 @@ const lost = async (when: "boot" | "later") => {
 };
 const again = () => {
     clearTimeout(probing);
-    // (Not while the dock itself is not shown: nobody is waiting, and the dock asks at once when it is shown again, below.
-    // The dock is the top of its tab: here the document's own word is the answer.)
-    if (offline === "no" || document.visibilityState !== "visible") return;
+    if (offline === "no") return;
     probing = setTimeout(() => void back(), Math.min(30_000, 3000 * 2 ** Math.min(probes++, 4)));
 };
 const back = async () => {
