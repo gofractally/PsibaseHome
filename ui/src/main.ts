@@ -48,13 +48,11 @@
 import { type Appearance, type Settings, DOCK_APP, account, keepPreferences, openSettings, preferences } from "@psibase/common-lib/account";
 
 import { type Carried, askedOnce, askingWords, atListing, carriedWords, holdsPresses, keptPlace, mayFrame, mayGoOn, mayPutOnTop, outsideWords, refusedForNotInstalled, refusedWords, signInFirst, waitsForStore } from "./arrive";
-import { ACCOUNT_ROW, type Asked, type Carrier, type KeyRow, type PageId, type RootsState, CARRIES, startCarrier } from "./carry";
-import { introLink } from "./intro-link";
-import { isAccount, peerRouter } from "./peer";
+import { type Asked, type Carrier, type PageId, CARRIES, startCarrier } from "./carry";
 // (The one list of what each app is called: read as text, as it is written.)
 import names from "../../../../../rust/psibase_client_plugin/apps.txt?raw";
 
-import { type Desk, type HomeSettings, type Named, HOME_SETTINGS, MEDIA_DEFAULT, mayUseMedia, frameAllow, cleanSettings, settingsKeyOf, closed, isWelcomeRoute, welcomeAsked, welcomeSteps, ICONS_KEY, MAX_ROUTE, STORE_KEY, address, appsOf, deskOf, favouritesOf, fuelPercent, isFavourite, isIcon, readIcons, toggleFavourite, whyNotShown, KEYS_APP, KEYS_NAME, appAt, appMayLeave, keysMayGo, keysPage, parted, partedNote, isApp, isRoute, opened, originOf, parse, read, said, widthClass, mayReachClosed, REACH_DEFAULT, leftTheList } from "./desk";
+import { type Desk, type HomeSettings, type Named, HOME_SETTINGS, cleanSettings, settingsKeyOf, closed, isWelcomeRoute, welcomeAsked, welcomeSteps, ICONS_KEY, MAX_ROUTE, STORE_KEY, address, appsOf, deskOf, favouritesOf, fuelPercent, isFavourite, isIcon, readIcons, toggleFavourite, whyNotShown, KEYS_APP, KEYS_NAME, appAt, appMayLeave, keysMayGo, keysPage, parted, partedNote, isApp, isRoute, leftTheList, opened, originOf, parse, read, said, widthClass } from "./desk";
 import "./dock.css";
 import type { OpenedWindow } from "./opener";
 import { invitedBy } from "./invited";
@@ -163,7 +161,6 @@ const forget = (frame: HTMLIFrameElement | undefined) => {
     const id = frame && pageOfFrame(frame);
     if (id === undefined) return;
     carry?.gone(id);
-    peer.gone(id);
     pages.delete(id);
 };
 /** app → what the app last said of itself. */
@@ -224,9 +221,7 @@ const frameFor = (app: string, path: string): HTMLIFrameElement => {
     // The app keeps its own origin (and with it its own session and storage); it cannot navigate this tab or open
     // windows. Downloads are the file store's.
     frame.setAttribute("sandbox", "allow-scripts allow-same-origin allow-forms allow-downloads");
-    // (The camera and microphone only for an app the account lets have them: desk.ts `frameAllow`. Read as the frame
-    // is made: a change of the setting holds from the next time the app's frame is made.)
-    frame.setAttribute("allow", frameAllow(settings?.get(), app));
+    frame.setAttribute("allow", "clipboard-write");
     frame.dataset.app = app;
     // NOT SHOWN UNTIL ITS PAGE HAS SAID HELLO (dock.css): a page takes the person's scheme as its library starts,
     // which is when it says hello, and until then its box could be the other scheme's inside this shell.
@@ -260,79 +255,6 @@ const tell = (app: string, message: object) => frames.get(app)?.contentWindow?.p
 
 /** The one supervisor for every app here, and what it carries (carry.ts). Made when somebody is signed in. */
 let carry: Carrier | undefined;
-
-// ---------------------------------------------------------------------
-// THE PEER INTRODUCER (peer.ts): the dock is the router and the witness of the app.
-//
-// The account's one connection to this node's introducer is the dock's (intro-link.ts), opened with a ticket the
-// supervisor's frame asks for (carry.ts `ticket`). An app's page reaches it through the dock and names no app:
-// the app is the frame the message came from (`pageOfWindow`, below). No transaction is made anywhere here.
-
-/** Whether the dock may act for its account now: signed in, and this device's supervisor says the same account. */
-const peerReady = () => !!who && !!carry && apart === undefined && device === who;
-/** This network's own origin (the dock's host less its first label): the provider an account that names none is asked at. */
-const ownProvider = () => `${here.protocol}//${here.host.slice(here.host.indexOf(".") + 1)}`;
-const CONTACTS_APP = "contacts";
-const peer = peerRouter({
-    who: () => (peerReady() ? who : null),
-    tell: (id, message) => {
-        const shown = pages.get(id);
-        shown?.frame.contentWindow?.postMessage(message, originOf(shown.app, here));
-    },
-    serves: (app) => apart === undefined && isListed(app),
-    // (Only an app in the account's own dock: one it removed, or never added, reaches nobody while closed.)
-    reachClosed: () => (peerReady() ? apps.map((a) => a.app).filter((app) => mayReachClosed(settings?.get(), app)) : []),
-    // THE ACCOUNT'S CONTACTS are on its device, kept by the Contacts app's plugin: asked as that app's view, through
-    // the one supervisor, as the bar's figures are (carry.ts `ask`). An account without the app has no contacts here.
-    isContact: async (other) => {
-        if (!carry || !isListed(CONTACTS_APP)) return false;
-        const found = (await carry.ask(CONTACTS_APP, "contact", { account: other })) as { account?: unknown } | null;
-        return !!found && found.account === other;
-    },
-    // WHERE AN ACCOUNT IS ASKED FOR: the node its public profile names (Profiles `provider`), read from this node.
-    // None named, or this node: here.
-    providerOf: async (other) => {
-        if (!isAccount(other)) return undefined;
-        const reply = await fetch("/proxy/profiles/graphql", { method: "POST", headers: { "Content-Type": "application/graphql" }, body: `{ provider(account: "${other}") }`, cache: "no-store" });
-        if (!reply.ok) return undefined;
-        const named = ((await reply.json()) as { data?: { provider?: unknown } }).data?.provider;
-        return typeof named === "string" && named && named !== ownProvider() ? named : undefined;
-    },
-    link: (provider, delivery) => {
-        const as = who ?? "";
-        return introLink({
-            as,
-            ticket: () => (carry && peerReady() && who === as ? carry.ticket(as, provider) : Promise.reject(new Error("the supervisor is not this account's yet"))),
-            open: (url) => new WebSocket(url) as unknown as import("./intro-link").SocketLike,
-            // (psio, which packs the records, is most of what the introducer weighs: loaded when the dock first connects.)
-            codec: () => import("./intro-codec").then((m) => m.introCodec),
-            delivery,
-            later: (run, ms) => {
-                const timer = window.setTimeout(run, ms);
-                return () => window.clearTimeout(timer);
-            },
-        });
-    },
-    // THE APP'S PAGE IS LOADED BEHIND WHAT IS IN FRONT: nothing the person is looking at moves. It is one of the
-    // account's apps, at its first page (or where it was), and it is brought forward only by the person.
-    wake: (app) => {
-        if (!peerReady() || !inDock(app) || frames.has(app)) return;
-        const route = desk.routes[app];
-        frameFor(app, route && !isWelcomeRoute(route) ? route : "/");
-        draw();
-    },
-    changed: () => {
-        if (panel === "intro" && peer.held().length === 0) closePanel();
-        drawTop();
-        drawPanels();
-    },
-    now: () => Date.now(),
-    later: (run, ms) => {
-        const timer = window.setTimeout(run, ms);
-        return () => window.clearTimeout(timer);
-    },
-    random: (n) => crypto.getRandomValues(new Uint8Array(n)),
-});
 
 const unloadAll = () => {
     endAsking(false);
@@ -724,8 +646,6 @@ const readDock = async (): Promise<boolean> => {
         apps = dockOf(cards, CANDIDATES);
         dockRead = true;
         dropGone();
-        // (The account's apps are known: the dock is present for those that may reach it while closed.)
-        peer.sync();
         // (The app an approval was refused for is installed now, or the app that asked is gone: nothing to say.)
         if (refused && (mayShow(refused.app) || !mayShow(refused.askerApp))) refused = undefined;
         try {
@@ -1035,291 +955,6 @@ const INVITE_APP = "invite";
 let fuel: { percent: number } | "none" | undefined;
 /** The account's balance of the system token, as the wallet's plugin writes it, with the token's own name ("40.0000 PSI"). */
 let money: string | undefined;
-/**
- * THE ACCOUNT'S KEY ROOTS (packages/user/Vault/README.md, "Key roots"): whether the directory has them, as the
- * supervisor's frame says when the account's panel is opened (undefined: not said, or this network has no directory:
- * no row). They are published by ONE transaction of the account's, and ONLY ON THE PERSON'S PRESS of the row below:
- * nothing the dock or the supervisor does by itself sends it. `keysPressed`: the person pressed here, so the row
- * stays to say what became of it; `keysSaid`: why a press did not publish them.
- */
-let keys: RootsState | undefined;
-let keysBusy = false;
-let keysPressed = false;
-let keysSaid = "";
-const readKeys = () => {
-    const as = who;
-    if (!as || !carry || apart !== undefined || keysBusy || keys === "published") return;
-    void carry.roots(as, false).then(
-        (state) => {
-            if (who !== as || keysBusy) return;
-            keys = state;
-            drawPanels();
-        },
-        () => undefined,
-    );
-};
-/** THE PERSON'S PRESS on "Publish my older key roots" (the two OLD roots, `Roots`: what signing still reads until 9A is ruled; the keys of the new derivation are never published by a press, they ride a transaction and are listed under "Published keys"). `pressed`: the browser's word that a person made the press (`isTrusted`); anything else sends nothing. */
-const publishKeys = (pressed: boolean) => {
-    const as = who;
-    if (pressed !== true || !as || !carry || apart !== undefined || keysBusy || keys === "published") return;
-    keysBusy = true;
-    keysPressed = true;
-    keysSaid = "";
-    drawPanels();
-    void carry
-        .roots(as, true)
-        .then(
-            (state) => {
-                if (who !== as) return;
-                keys = state;
-            },
-            (e: unknown) => {
-                if (who !== as) return;
-                keysSaid = `Not published: ${e instanceof Error ? e.message : String(e)}`.slice(0, 200);
-            },
-        )
-        .finally(() => {
-            if (who !== as) return;
-            keysBusy = false;
-            drawPanels();
-        });
-};
-/** The row: shown while the roots are not published; after the person's press it says what became of it. */
-const keysRow = (): Node[] => {
-    if (keysBusy) return [el("div", { class: "item", id: "me-keys", "data-keys": "publishing" }, el("div", {}, "Publishing your older key roots…", el("small", {}, "One transaction of your account's, paid from your fuel.")))];
-    if (keys === undefined || (keys === "published" && !keysPressed)) return [];
-    if (keys === "published") return [el("div", { class: "item", id: "me-keys", "data-keys": "published" }, el("div", {}, "Your older key roots are published", el("small", {}, "Apps that still read them can find them.")))];
-    const why =
-        keysSaid ||
-        (keys === "other-passkey"
-            ? "Not published: this account's keys were published with another passkey than this device's. Nothing was sent."
-            : keys === "no-vault"
-              ? "Not published: this device's vault could not sign for the account just now. Nothing was sent."
-              : "");
-    return [
-        el(
-            "button",
-            { class: "item", type: "button", id: "me-keys", "data-do": "publish-keys", "data-keys": keys },
-            el("div", {}, "Publish my older key roots", el("small", {}, "Publishes this account's two older key roots on the chain, for apps that still sign with them or have not moved to the keys listed under Published keys. One transaction, paid from your fuel."), ...(why ? [el("small", { id: "me-keys-said" }, why)] : [])),
-        ),
-    ];
-};
-/**
- * THE ACCOUNT'S PUBLISHED KEYS, ONE AN APP (packages/user/KeyRoots/APP-KEYS-DESIGN.md): what others seal to for the
- * account in that app. An app's key is published with something the person does in the app; HERE THE PERSON SEES
- * THEM AND CAN REMOVE ONE, by a press of their own and nothing else (one transaction of the account's). `rows`:
- * as the supervisor's frame said when the panel was opened (undefined: not said, or no directory). `rowBusy`: the
- * app whose row is being removed; `rowSaid`: why a removal did not happen.
- */
-let rows: KeyRow[] | undefined;
-/** How long after the account is known the dock looks for a key that is not this device's. */
-const KEY_NOTICE_AFTER_MS = 4000;
-let rowBusy = "";
-/** (The account's own row has no app's name: whether a row is being removed is said apart.) */
-let rowBusyOn = false;
-let rowSaid = "";
-/** The last read of the rows got no answer or a refusal: the panel says so (the supervisor's frame may be one that does not know the request). */
-let rowsUnread = false;
-const UNREAD_KEYS = "Could not read your published keys.";
-const readKeyRows = () => {
-    const as = who;
-    if (!as || !carry || apart !== undefined || rowBusyOn) return;
-    void carry.keyRows(as, undefined, false).then(
-        (said) => {
-            if (who !== as || rowBusyOn) return;
-            rows = said;
-            rowsUnread = false;
-            // (The top bar says it too: ./dock notice, `drawTop`.)
-            drawTop();
-            drawPanels();
-        },
-        // (Not said: the panel says so in a sentence. Why, for whoever looks at the console.)
-        (why: unknown) => {
-            console.debug(`dock: the account's published keys were not said: ${String((why as Error)?.message ?? why)}`);
-            if (who !== as) return;
-            rowsUnread = true;
-            drawPanels();
-        },
-    );
-};
-/** THE PERSON'S PRESS on "Remove" of `app`'s row. `pressed`: the browser's word that a person made the press (`isTrusted`); anything else sends nothing. */
-const removeKeyRow = (app: string, pressed: boolean) => {
-    const as = who;
-    if (pressed !== true || !as || !carry || apart !== undefined || rowBusyOn || !rows?.some((row) => row.app === app)) return;
-    // (A removed app's press is "Publish again": the hold is lifted on this device, and nothing is sent.)
-    const again = rows.some((row) => row.app === app && row.kind === 0);
-    rowBusy = app;
-    rowBusyOn = true;
-    rowSaid = "";
-    drawPanels();
-    void carry
-        .keyRows(as, app, true)
-        .then(
-            (said) => {
-                if (who !== as) return;
-                rows = said;
-            },
-            (e: unknown) => {
-                if (who !== as) return;
-                rowSaid = `${again ? "Not changed" : "Not removed"}: ${e instanceof Error ? e.message : String(e)}`.slice(0, 200);
-            },
-        )
-        .finally(() => {
-            if (who !== as) return;
-            rowBusy = "";
-            rowBusyOn = false;
-            drawTop();
-            drawPanels();
-        });
-};
-/**
- * WHAT THE PERSON IS TOLD OF A ROW THAT HOLDS ANOTHER PASSKEY'S KEY (`app` "": the account's own row), in the dock's
- * own words: what it means here, what the press does, what it costs, and what it does to their other devices.
- */
-const otherSentence = (app: string): string =>
-    app === ACCOUNT_ROW
-        ? "The key published for your account was not made by the passkey on this device, so what people seal to you with it cannot be opened here. It may come from another passkey of yours. Press to remove it (one transaction of your account's, paid from your fuel): this device's key is then published with the next thing you do on this network. Devices that use the other passkey will then be the ones that cannot open what is new."
-        : `The key published for you in ${app} was not made by the passkey on this device, so what people seal to you in ${app} cannot be opened here. It may come from another passkey of yours. Press to remove it (one transaction of your account's, paid from your fuel): ${app} then publishes this device's key with the next thing you do there. Devices that use the other passkey will then be the ones that cannot open what is new.`;
-/** THE DOCK'S NOTICE: the rows that hold another passkey's key, as they were last read (none: nothing is said). */
-const otherRows = (): KeyRow[] => (who && rows ? rows.filter((row) => row.other) : []);
-/**
- * OTHER PEOPLE'S KEYS THAT CHANGED since this device last wrote to them (the directory's plugin keeps what it used:
- * `key_of`). Until the person says so here, NOTHING IS SEALED TO THE NEW KEY OR THE OLD ONE: an app that asks for
- * the key is told it changed. The press is the person's own; not pressing is "do not use it".
- */
-type ChangedKey = { account: string; app: string; was: string; now: string };
-const KEY_ROOTS_APP = "key-roots";
-const FINGERPRINT = /^[0-9a-f]{4}(?: [0-9a-f]{4}){3}$/;
-let changedKeys: ChangedKey[] = [];
-/** The last read of them was refused or not answered; and why the last press changed nothing. */
-let changedUnread = false;
-let changedSaid = "";
-const UNREAD_CHANGED = "Could not read whether anybody's key has changed.";
-let changedBusy = "";
-const changedId = (key: ChangedKey) => `${key.account} ${key.app}`;
-/** There are more changed keys than are listed; and the apps past what one app makes this device remember (`ChangedKeys` of the directory's plugin). */
-let changedMore = false;
-let fullApps: string[] = [];
-const MORE_CHANGED = "And more: the rest are listed once some of these are settled.";
-const fullSentence = (app: string) => `${app} has more contacts than this device remembers keys for; a changed key among them would not be shown.`;
-const fullOf = (answer: unknown): string[] => {
-    const full = (answer as { full?: unknown } | undefined)?.full;
-    return Array.isArray(full) ? full.filter((app): app is string => typeof app === "string" && /^[a-z][a-z0-9-]{0,17}$/.test(app)).slice(0, 16) : [];
-};
-const changedOf = (said: unknown): ChangedKey[] => {
-    const answer = (said as { keys?: unknown } | undefined)?.keys;
-    return Array.isArray(answer)
-        ? (answer as ChangedKey[])
-              .filter((k) => typeof k?.account === "string" && /^[a-z][a-z0-9-]{0,17}$/.test(k.account) && typeof k.app === "string" && (k.app === "" || /^[a-z][a-z0-9-]{0,17}$/.test(k.app)) && FINGERPRINT.test(String(k.was)) && FINGERPRINT.test(String(k.now)))
-              .slice(0, 128)
-              .map((k) => ({ account: k.account, app: k.app, was: k.was, now: k.now }))
-        : [];
-};
-const readChangedKeys = () => {
-    const as = who;
-    if (!as || !carry || apart !== undefined || changedBusy) return;
-    void carry.ask(KEY_ROOTS_APP, "changed_keys").then(
-        (answer) => {
-            if (who !== as || changedBusy) return;
-            changedKeys = changedOf(answer);
-            changedMore = (answer as { more?: unknown } | undefined)?.more === true;
-            fullApps = fullOf(answer);
-            changedUnread = false;
-            drawPanels();
-        },
-        // (Refused, or no answer: the panel says so in a sentence, since this list is the only place a changed key is shown.)
-        (why: unknown) => {
-            console.debug(`dock: the keys that changed were not said: ${String((why as Error)?.message ?? why)}`);
-            if (who !== as) return;
-            changedUnread = true;
-            drawPanels();
-        },
-    );
-};
-/** THE PERSON'S PRESS on "Use the new key" of one of them (`pressed`: the browser's word that a person made it). */
-const adoptChangedKey = (id: string, pressed: boolean) => {
-    const as = who;
-    const key = changedKeys.find((k) => changedId(k) === id);
-    if (pressed !== true || !as || !carry || apart !== undefined || changedBusy || !key) return;
-    changedBusy = id;
-    drawPanels();
-    void carry
-        .ask(KEY_ROOTS_APP, "adopt_key", { account: key.account, app: key.app, now: key.now })
-        .then(
-            // (`false`: it is no longer the key that was shown, or nothing was held: the list is read again below.)
-            (adopted) => void (changedSaid = adopted === true ? "" : "Not changed: the key is no longer the one shown. Look again."),
-            (why: unknown) => void (changedSaid = `Not changed: ${String((why as Error)?.message ?? why)}`.slice(0, 200)),
-        )
-        .finally(() => {
-            if (who !== as) return;
-            changedBusy = "";
-            // (Whatever was answered: what the directory says now is what is listed.)
-            readChangedKeys();
-            drawPanels();
-        });
-};
-const changedKeysList = (): Node[] => {
-    const said = [
-        ...(changedUnread ? [el("div", { class: "item", id: "me-changed-keys-unread", role: "status" }, el("small", {}, UNREAD_CHANGED))] : []),
-        ...(changedSaid ? [el("div", { class: "item", id: "me-changed-keys-said", role: "status" }, el("small", {}, changedSaid))] : []),
-        // (An app past what it makes this device remember: said here, since for its later contacts nothing would be listed.)
-        ...fullApps.map((app) => el("div", { class: "item", "data-full-app": app, role: "status" }, el("small", {}, fullSentence(app)))),
-    ];
-    if (!changedKeys.length) return said.length ? [el("div", { class: "head", id: "me-changed-keys" }, el("span", {}, "Keys that changed")), ...said] : [];
-    return [
-        el("div", { class: "head", id: "me-changed-keys" }, el("span", {}, "Keys that changed")),
-        ...changedKeys.map((key) => {
-            const whose = key.app ? `${key.account}'s key in ${key.app}` : `${key.account}'s key`;
-            return el(
-                "button",
-                { class: "item", type: "button", "data-changed-key": changedId(key), ...(changedBusy === changedId(key) ? { disabled: "" } : {}) },
-                el(
-                    "div",
-                    {},
-                    `${whose} has changed — Use the new key`,
-                    el(
-                        "small",
-                        {},
-                        `${whose} has changed since you last wrote to them. This happens when they start again with another passkey; it also happens when someone else controls their account. Until you choose, nothing is sent to them privately from this device. Before: ${key.was}. Now: ${key.now}. Press only if you are sure it is theirs (ask them, by another way, to read you the second line).`,
-                    ),
-                ),
-            );
-        }),
-        ...(changedMore ? [el("div", { class: "item", id: "me-changed-keys-more", role: "status" }, el("small", {}, MORE_CHANGED))] : []),
-        ...said,
-    ];
-};
-/** The rows: a head, then an app a row with its "Remove". Nothing where the account has published no key. */
-const keyRowsList = (): Node[] => {
-    const unread = rowsUnread ? [el("div", { class: "item", id: "me-key-rows-unread", role: "status" }, el("small", {}, UNREAD_KEYS))] : [];
-    if (!rows?.length) return unread.length ? [el("div", { class: "head", id: "me-key-rows" }, el("span", {}, "Published keys")), ...unread] : [];
-    return [
-        el("div", { class: "head", id: "me-key-rows" }, el("span", {}, "Published keys")),
-        ...rows.map((row) =>
-            rowBusyOn && row.app === rowBusy
-                ? el("div", { class: "item", "data-key-row": row.app, "data-key-state": row.kind === 0 ? "releasing" : "removing" }, el("div", {}, row.app || "Your account's key", el("small", {}, row.kind === 0 ? "One moment…" : "Removing… One transaction of your account's, paid from your fuel.")))
-                : row.other
-                  ? el(
-                        "button",
-                        { class: "item", type: "button", "data-key-row": row.app, "data-remove-key": row.app, "data-key-state": "other" },
-                        el("div", {}, `${row.app || "Your account's key"}: not this device's key — Remove`, el("small", {}, otherSentence(row.app))),
-                    )
-                : row.kind === 0
-                  ? el(
-                        "button",
-                        { class: "item", type: "button", "data-key-row": row.app, "data-remove-key": row.app, "data-key-state": "removed" },
-                        el("div", {}, `${row.app}: Removed — Publish again`, el("small", {}, `You removed your key in ${row.app}, and ${row.app} is not let publish it again from this device. Press to allow it: the key then goes with the next thing you do in ${row.app}, and nothing is sent now. (Another device of yours may still publish it.)`)),
-                    )
-                  : el(
-                      "button",
-                      { class: "item", type: "button", "data-key-row": row.app, "data-remove-key": row.app, "data-key-state": "published" },
-                      el("div", {}, row.app, el("small", {}, `Others seal messages to you in ${row.app} with this key. Press to remove it: until ${row.app} publishes it again, people who have not written to you there before reach you by your first-contact key.`)),
-                  ),
-        ),
-        ...(rowSaid ? [el("div", { class: "item", id: "me-key-rows-said" }, el("small", {}, rowSaid))] : []),
-        ...unread,
-    ];
-};
 /** The system token: the one the network bills in, as the resource service says. 0: not known. */
 let sysToken = 0;
 let listening = false;
@@ -1417,18 +1052,6 @@ const drawTop = () => {
     const known = active ? appOf(active) : undefined;
     $("here").replaceChildren(...(active ? [mark(active, known?.name ?? active), el("b", {}, known?.name ?? active)] : [el("span", { class: "mark plain", "aria-hidden": "true" }, "⌂"), el("b", {}, "Home")]));
 
-    // SOMEBODY IS TRYING TO REACH THE ACCOUNT in an app whose page is not open: how many, said here. The dock's own
-    // word (who asked, for which app); nothing an app said and nothing of what was sent.
-    const waiting = who ? peer.held() : [];
-    const intro = $("intro");
-    intro.hidden = waiting.length === 0;
-    intro.setAttribute("aria-expanded", String(panel === "intro"));
-    if (waiting.length) {
-        const count = waiting.reduce((sum, h) => sum + h.count, 0);
-        intro.setAttribute("aria-label", `Waiting for you: ${waiting.map((h) => `${h.from} in ${appOf(h.app)?.name ?? h.app}`).join(", ")}`);
-        intro.replaceChildren(el("span", { class: "dot", "aria-hidden": "true" }), el("b", {}, String(count)));
-    }
-
     const me = $("me");
     me.setAttribute("aria-expanded", String(panel === "me"));
     if (!who) {
@@ -1437,15 +1060,9 @@ const drawTop = () => {
         me.title = "";
         return;
     }
-    // THE NOTICE: a published key of the account's is not this device's. The dock's own word (the supervisor's frame
-    // said it); it leads to the account's panel, where the row says what it means and has its Remove.
-    const wrong = otherRows();
-    const notice = wrong.length ? `A published key is not this device's: ${wrong.map((row) => row.app || "your account's").join(", ")}. Open to see.` : "";
-    me.dataset.notice = notice ? "keys" : "";
-    me.setAttribute("aria-label", `Your account: ${who}${fuel && fuel !== "none" ? `, fuel ${fuel.percent}%` : ""}${notice ? `. ${notice}` : ""}`);
-    me.title = notice || `Signed in as ${who}`;
+    me.setAttribute("aria-label", `Your account: ${who}${fuel && fuel !== "none" ? `, fuel ${fuel.percent}%` : ""}`);
+    me.title = `Signed in as ${who}`;
     me.replaceChildren(
-        ...(notice ? [el("span", { class: "dot notice", "aria-hidden": "true" })] : []),
         mark(who, who, "avatar"),
         el("span", { class: "who" }, acct(who), ...only(fuelLine())),
         el("span", { class: "ava" }, mark(who, who, "avatar"), ...only(fuelLine())),
@@ -1453,7 +1070,7 @@ const drawTop = () => {
     );
 };
 
-type Panel = "net" | "me" | "intro";
+type Panel = "net" | "me";
 /** What the bar has open, and which of its views. */
 let panel: Panel | undefined;
 let view: "main" | "all" | "about" | "settings" = "main";
@@ -1470,12 +1087,6 @@ const openPanel = (which: Panel, of: typeof view = "main") => {
     drawPanels();
     // (The account's figures as they are now, each time its panel is opened.)
     if (which === "me" && of === "main") void readFigures();
-    // (And whether its key roots are published: asked when the panel is opened, never at the dock's start.)
-    if (which === "me" && of === "main") {
-        readKeys();
-        readKeyRows();
-        readChangedKeys();
-    }
     // The keyboard goes where the eye went.
     if (moved) window.setTimeout(() => $(`panel-${which}`).querySelector<HTMLElement>("button, a")?.focus({ preventScroll: true }), 30);
 };
@@ -1489,7 +1100,7 @@ const closePanel = () => {
     delete document.body.dataset.panel;
     drawTop();
     drawPanels();
-    if (within) $(was).focus({ preventScroll: true });
+    if (within) $(was === "net" ? "net" : "me").focus({ preventScroll: true });
 };
 
 const appRow = (app: App, attrs: Record<string, string> = {}) =>
@@ -1682,8 +1293,6 @@ const takeSettings = () => {
         if (now.favourites !== undefined) desk.favs = now.favourites;
         keepPreferences(as, { appearance: now.appearance });
         tellPreferences();
-        // (Which apps may reach the account while closed may have come from its file.)
-        peer.sync();
         draw();
         drawDesktop();
     });
@@ -1729,9 +1338,6 @@ const mePanel = (): (Node | string)[] => {
             el("button", { class: "item", type: "button", "data-do": "net-all" }, el("div", {}, "Favourite apps", el("small", {}, "Which apps the network's button lists first"))),
             // (The web, the installed app, the program: what each gives and whose word each takes. A document of its own: ways.ts.)
             el("a", { class: "item", id: "me-ways", href: "/ways.html" }, el("div", {}, `Ways to use ${networkLabel()}`, el("small", {}, "Web, installed, or the app: what each gives"))),
-            ...reachRows(),
-            ...mediaRows(),
-            el("div", { class: "rule" }),
             el("button", { class: "item", type: "button", "data-do": "forget-places" }, el("div", {}, forgot ? "Forgotten" : "Forget where each app was", el("small", {}, "Each app then opens at its first page"))),
             synced ? el("p", { class: "said", id: "me-kept" }, "Kept in your files, sealed with your passkey: the same wherever you sign in.") : el("p", { class: "said", id: "me-kept" }, "Kept on this device, for ", acct(who), " only."),
         ];
@@ -1757,62 +1363,13 @@ const mePanel = (): (Node | string)[] => {
         el("div", { class: "rule" }),
         ...(isListed(PROFILE_APP) ? [el("button", { class: "item", type: "button", "data-open": PROFILE_APP }, "Profile")] : []),
         el("button", { class: "item", type: "button", "data-do": "manage" }, "Account & keys"),
-        ...keysRow(),
-        ...keyRowsList(),
-        ...changedKeysList(),
         el("button", { class: "item", type: "button", "data-do": "me-settings" }, "Settings"),
         el("button", { class: "item", type: "button", "data-do": "sign-out" }, "Sign out"),
     ];
 };
 
-/** What waits for the account in apps that are not open: one row each, which opens the app. Who and which app; nothing else is known here. */
-const introPanel = (): (Node | string)[] => [
-    el("div", { class: "head" }, el("span", {}, "Waiting for you")),
-    ...peer.held().map((h) =>
-        el(
-            "div",
-            { class: "intro-row" },
-            el("button", { class: "item", type: "button", "data-open": h.app }, mark(h.app, appOf(h.app)?.name ?? h.app), el("div", {}, appOf(h.app)?.name ?? h.app, el("small", {}, acct(h.from), ` is trying to reach you${h.count > 1 ? ` (${h.count})` : ""}`))),
-            el("button", { class: "link", type: "button", "data-do": "intro-drop", "data-app": h.app, "aria-label": `Dismiss ${appOf(h.app)?.name ?? h.app}` }, "Dismiss"),
-        ),
-    ),
-];
-
-/** "MAY REACH ME WHEN CLOSED", for each app that could: those the account decided and those whose page asked to be present (no app is on by default). */
-const reachRows = (): Node[] => {
-    const now = settings?.get();
-    const named = [...new Set([...REACH_DEFAULT, ...Object.keys(now?.reach ?? {}), ...peer.seen()])].filter(inDock).sort();
-    if (!named.length) return [];
-    return [
-        el("div", { class: "rule" }),
-        el("div", { class: "head" }, el("span", {}, "May reach you when closed")),
-        ...named.map((app) => {
-            const on = mayReachClosed(now, app);
-            return el("button", { class: "item switch-row", type: "button", role: "switch", "aria-checked": String(on), "data-do": "reach", "data-app": app }, mark(app, appOf(app)?.name ?? app), el("div", {}, appOf(app)?.name ?? app, el("small", {}, on ? "People can reach you here while it is closed" : "Only while you have it open")), el("span", { class: `switch${on ? " on" : ""}`, "aria-hidden": "true" }));
-        }),
-    ];
-};
-
-/**
- * "MAY USE THE CAMERA AND MICROPHONE", for each app that could: those the account decided and those whose page asked
- * to be present at the introducer (an app that reaches people is the kind that calls). No app is on by default.
- */
-const mediaRows = (): Node[] => {
-    const now = settings?.get();
-    const named = [...new Set([...MEDIA_DEFAULT, ...Object.keys(now?.media ?? {}), ...peer.seen()])].filter(inDock).sort();
-    if (!named.length) return [];
-    return [
-        el("div", { class: "rule" }),
-        el("div", { class: "head" }, el("span", {}, "May use the camera and microphone")),
-        ...named.map((app) => {
-            const on = mayUseMedia(now, app);
-            return el("button", { class: "item switch-row", type: "button", role: "switch", "aria-checked": String(on), "data-do": "media", "data-app": app }, mark(app, appOf(app)?.name ?? app), el("div", {}, appOf(app)?.name ?? app, el("small", {}, on ? "For calls. Your browser still asks you first" : "Not allowed. Holds from the next time it is opened")), el("span", { class: `switch${on ? " on" : ""}`, "aria-hidden": "true" }));
-        }),
-    ];
-};
-
 const drawPanels = () => {
-    for (const which of ["net", "me", "intro"] as const) {
+    for (const which of ["net", "me"] as const) {
         const section = $(`panel-${which}`);
         const open = panel === which && !!who;
         section.classList.toggle("open", open);
@@ -1820,7 +1377,7 @@ const drawPanels = () => {
         // (Drawn while it is open; what it held stays while it goes away.)
         if (!open) continue;
         // (Not drawn again under a press that is on its way: only when what it says changed.)
-        const kids = which === "net" ? netPanel() : which === "me" ? mePanel() : introPanel();
+        const kids = which === "net" ? netPanel() : mePanel();
         const holder = el("div", {}, ...kids);
         if (section.dataset.html === holder.innerHTML) continue;
         const focused = section.contains(document.activeElement) ? (document.activeElement as HTMLElement) : undefined;
@@ -1843,7 +1400,7 @@ document.addEventListener("keydown", (event) => {
 
 document.addEventListener("click", (event) => {
     const target = event.target as Element;
-    const t = target.closest<HTMLElement>("[data-open],[data-do],[data-switch],[data-continue],[data-star],[data-add],[data-cat],[data-remove-key],[data-changed-key]");
+    const t = target.closest<HTMLElement>("[data-open],[data-do],[data-switch],[data-continue],[data-star],[data-add],[data-cat]");
     // (A press anywhere else than in what the bar opened closes it.)
     if (!t) return void (panel && !target.closest(".panel") && closePanel());
     // THE ONE PRESS that enters this device's supervisor as the account (the dock's note, `apart`): a round at the
@@ -1891,15 +1448,7 @@ document.addEventListener("click", (event) => {
     // then starts as that account and every app's frame is loaded anew ("Start", below): the app that was open is
     // opened again where it was, as the new account, and says itself what that place is for them.
     if (t.dataset.switch) return void account.switchTo(t.dataset.switch, { path: hereNow() });
-    // THE PERSON'S OWN PRESS on a published key's row, as the browser says it: the one thing that removes it.
-    if (t.dataset.removeKey !== undefined) return removeKeyRow(t.dataset.removeKey, event.isTrusted === true);
-    // THE PERSON'S OWN PRESS on a changed key: the one thing that lets this device use it.
-    if (t.dataset.changedKey !== undefined) return adoptChangedKey(t.dataset.changedKey, event.isTrusted === true);
     switch (t.dataset.do) {
-        case "publish-keys":
-            // THE PERSON'S OWN PRESS, as the browser says it (a click a script made is not one): the one thing that
-            // has the account's key roots published.
-            return publishKeys(event.isTrusted === true);
         case "desktop":
             closePanel();
             endWelcome();
@@ -1913,30 +1462,6 @@ document.addEventListener("click", (event) => {
         case "net":
             if (!who) return;
             return panel === "net" ? closePanel() : openPanel("net");
-        case "intro":
-            return panel === "intro" ? closePanel() : openPanel("intro");
-        case "intro-drop":
-            return void (t.dataset.app && peer.dismiss(t.dataset.app));
-        case "reach": {
-            // THE ACCOUNT SAYS WHETHER AN APP MAY REACH IT WHILE CLOSED: one of its settings, and the dock is present
-            // for the app, or not, from now.
-            const app = t.dataset.app;
-            if (!who || !settings || !app || !isApp(app)) return;
-            const now = settings.get();
-            settings.set({ reach: { ...now.reach, [app]: !mayReachClosed(now, app) } });
-            peer.sync();
-            drawPanels();
-            return void document.querySelector<HTMLElement>(`#panel-me [data-do="reach"][data-app="${app}"]`)?.focus();
-        }
-        case "media": {
-            // THE ACCOUNT SAYS WHETHER AN APP'S FRAME MAY ASK FOR THE CAMERA AND MICROPHONE: one of its settings.
-            const app = t.dataset.app;
-            if (!who || !settings || !app || !isApp(app)) return;
-            const now = settings.get();
-            settings.set({ media: { ...now.media, [app]: !mayUseMedia(now, app) } });
-            drawPanels();
-            return void document.querySelector<HTMLElement>(`#panel-me [data-do="media"][data-app="${app}"]`)?.focus();
-        }
         case "close-panel":
             return closePanel();
         case "net-all":
@@ -1998,9 +1523,6 @@ window.addEventListener("message", (event: MessageEvent) => {
     const app = page.app;
     // What the app's page asks of the supervisor, carried on a channel opened as that app's view (carry.ts).
     if (carry?.from(page.id, app, event.data)) return;
-    // What the app's page asks of the introducer (peer.ts): THE APP IS THIS FRAME'S, whatever the message says. Not
-    // for an approval page, which is on top of another app for one decision.
-    if (!page.asked && peer.from(page.id, app, event.data)) return;
     const m = event.data as { dock?: unknown; type?: unknown; height?: unknown; path?: unknown; title?: unknown; how?: unknown; app?: unknown; want?: unknown; account?: unknown; href?: unknown } | null;
     if (!m || m.dock !== 1 || typeof m.type !== "string") return;
     // AN APPROVAL PAGE, on top of another app: it is told who is signed in and that the dock carries its calls,
@@ -2413,20 +1935,6 @@ const start = (account_: string | null) => {
     carry?.forgetOwn();
     fuel = undefined;
     money = undefined;
-    keys = undefined;
-    keysBusy = false;
-    keysPressed = false;
-    keysSaid = "";
-    rows = undefined;
-    changedKeys = [];
-    changedMore = false;
-    fullApps = [];
-    changedUnread = false;
-    changedSaid = "";
-    changedBusy = "";
-    rowBusy = "";
-    rowSaid = "";
-    rowsUnread = false;
     sysToken = 0;
     active = undefined;
     stray = undefined;
@@ -2447,13 +1955,7 @@ const start = (account_: string | null) => {
     category = "";
     adding = undefined;
     listAsk++;
-    // (Another account, or nobody: the last one's connection to the introducer is closed and nothing of it is kept.)
-    if (who !== account_) peer.reset();
     who = account_;
-    // THE NOTICE of a published key that is not this device's: looked for once the dock has settled, by one read
-    // (the rows and the host's marks; the vault is not asked and nothing is sent). Where the supervisor's frame is
-    // not there yet, the account's panel reads it when it is opened.
-    if (who) window.setTimeout(readKeyRows, KEY_NOTICE_AFTER_MS);
     // (What the supervisor's frame said was said of the dock as it was: it is asked again, below.)
     device = undefined;
     apart = undefined;
@@ -2479,8 +1981,7 @@ const start = (account_: string | null) => {
         // the store lists that the account has not added has nothing carried, whatever frame of it there were.
         serves: (app) => apart === undefined && (mayShow(app) || app === DOCK_APP),
         // THE DOCK'S OWN QUESTIONS go to any app the store lists (the fuel, the balance, the store itself).
-        // (And the key directory's, for the account's own panel: it is the network's, listed or not.)
-        asks: (app) => apart === undefined && (isListed(app) || app === DOCK_APP || app === KEY_ROOTS_APP),
+        asks: (app) => apart === undefined && (isListed(app) || app === DOCK_APP),
         device: onDevice,
     });
     if (!listening) {
@@ -2490,8 +1991,6 @@ const start = (account_: string | null) => {
         carry.on(WALLET_APP, "balance_changed", readSoon);
         // (The account added or removed an app, here or in the store's own page: its dock is asked for again.)
         carry.on(STORE_APP, "changed", () => void readDock().then(() => drawStore()));
-        // (The account's contacts changed: who may reach it, and who is told it is here, is asked again.)
-        carry.on(CONTACTS_APP, "contacts_changed", () => peer.contactsChanged());
     }
     // WHO THIS DEVICE'S SUPERVISOR SAYS THE DOCK IS: asked now, before any app's page is told anything.
     carry.askDevice();
@@ -2592,10 +2091,8 @@ const onDevice = (user: string) => {
     const how = parted(who, device);
     if (how === "unknown") return;
     if (how === "agree") {
-        // (The supervisor's frame is this account's: the account's settings file can be read now, and the dock is
-        // present at the node's introducer for the apps that may reach the account.)
+        // (The supervisor's frame is this account's: the account's settings file can be read now.)
         if (syncedAt === 0) syncSettings();
-        peer.sync();
         if (apart === undefined) return;
         apart = undefined;
         drawDesktop();
@@ -2606,8 +2103,6 @@ const onDevice = (user: string) => {
     if (apart === user || settling) return;
     const at = active ? { app: active, path: desk.routes[active] } : undefined;
     const asked = who;
-    // (This device's supervisor is not the dock's account's: the dock holds no connection as it.)
-    peer.reset();
     unloadAll();
     draw();
     settling = true;
@@ -2689,14 +2184,6 @@ const onDevice = (user: string) => {
     get money() {
         return money ?? null;
     },
-    /** Whether the account's key roots are published, as the supervisor's frame said when the panel was opened (null: not said), and whether a publication is under way. */
-    get keys() {
-        return { state: keys ?? null, busy: keysBusy, said: keysSaid };
-    },
-    /** The account's published keys, an app each, as the supervisor's frame said (null: not said); the app whose row is being removed. */
-    get keyRows() {
-        return { rows: rows ?? null, busy: rowBusy, said: rowSaid, unread: rowsUnread };
-    },
     get favourites() {
         return favouritesOf(desk, apps.map((a) => a.app));
     },
@@ -2706,10 +2193,6 @@ const onDevice = (user: string) => {
     },
     /** The account's fuel as the Resources plugin says it now (whole numbers of the billing token's smallest unit): for a walk that measures what a write costs. */
     fuelNow: () => (carry ? carry.ask(FUEL_APP, "fuel") : Promise.resolve(null)),
-    /** The introducer: what is held for apps that are not open, which apps may reach the account while closed, and what the account's connection has cost so far. */
-    get peer() {
-        return { held: peer.held(), reach: apps.map((a) => a.app).filter((app) => mayReachClosed(settings?.get(), app)), seen: peer.seen(), cost: peer.cost() ?? null };
-    },
     /** The settings file read again now (as coming back to the page does). */
     syncSettings: () => syncSettings(),
     /** The settings file's bytes as the account's files keep them (hex: the vault's sealed bytes, nothing readable), or null: for a walk on a node that answers no reader without a session. */
