@@ -5,7 +5,7 @@ import { describe, expect, it } from "vitest";
 import names from "../../../../../rust/psibase_client_plugin/apps.txt?raw";
 import page from "../index.html?raw";
 
-import { HOME_SETTINGS, cleanSettings, mayReachClosed, mayUseMedia, frameAllow, settingsKeyOf, MAX_FAVS, MAX_ICON, appsOf, favouritesOf, fuelPercent, isFavourite, toggleFavourite, type Desk, isIcon, readIcons, address, closed, deskOf, isRoute, opened, originOf, parse, read, said, widthClass, whyNotShown, parted, partedNote, WELCOME_PATH, isWelcomeRoute, welcomeAsked, welcomeSteps, STORE_KEY, leftTheList } from "./desk";
+import { HOME_SETTINGS, cleanSettings, mayReachClosed, mayUseMedia, frameAllow, settingsKeyOf, MAX_FAVS, MAX_ICON, appsOf, favouritesOf, fuelPercent, isFavourite, toggleFavourite, type Desk, isIcon, readIcons, address, closed, deskOf, isRoute, opened, originOf, parse, read, said, widthClass, whyNotShown, parted, partedNote, WELCOME_PATH, isWelcomeRoute, welcomeAsked, welcomeSteps, STORE_KEY, isShown, makeFront } from "./desk";
 
 describe("the dock's addresses", () => {
     it("reads /@app/rest with its query and fragment", () => {
@@ -348,20 +348,16 @@ describe("the account's settings", () => {
         expect(cleanSettings({ appearance: "sepia", favourites: "forum" })).toEqual({});
         expect(cleanSettings({ appearance: "light", favourites: ["forum", "Not An App", "forum", 7, "tokens"] })).toEqual({ appearance: "light", favourites: ["forum", "tokens"] });
         expect(cleanSettings({ favourites: [] })).toEqual({ favourites: [] });
-        // "May reach me when closed": the account's word app by app; NO app is on until it says so, whatever its name.
+        // "May reach me when closed": the account's word app by app; `chat` is on until it says otherwise, every other app off.
         expect(cleanSettings({ reach: { chat: false, mailapp: true, "Not An App": true, forum: "yes" } })).toEqual({ reach: { chat: false, mailapp: true } });
         expect(cleanSettings({ reach: ["chat"] })).toEqual({});
-        expect(mayReachClosed(undefined, "chat")).toBe(false);
-        expect(mayReachClosed({}, "chat")).toBe(false);
-        expect(mayReachClosed({ reach: { chat: true } }, "chat")).toBe(true);
+        expect(mayReachClosed(undefined, "chat")).toBe(true);
         expect(mayReachClosed({}, "mailapp")).toBe(false);
         expect(mayReachClosed({ reach: { chat: false, mailapp: true } }, "chat")).toBe(false);
         expect(mayReachClosed({ reach: { chat: false, mailapp: true } }, "mailapp")).toBe(true);
-        // "May use the camera and microphone": NO app until the account says so, whatever its name; it is the frame's `allow`.
+        // "May use the camera and microphone": `chat` until the account says otherwise, no other app; it is the frame's `allow`.
         expect(cleanSettings({ media: { chat: false, mailapp: true, "Not An App": true } })).toEqual({ media: { chat: false, mailapp: true } });
-        expect(frameAllow(undefined, "chat")).toBe("clipboard-write");
-        expect(frameAllow({}, "chat")).toBe("clipboard-write");
-        expect(frameAllow({ media: { chat: true } }, "chat")).toBe("clipboard-write; camera; microphone");
+        expect(frameAllow(undefined, "chat")).toBe("clipboard-write; camera; microphone");
         expect(frameAllow(undefined, "forum")).toBe("clipboard-write");
         expect(frameAllow({ media: { chat: false } }, "chat")).toBe("clipboard-write");
         expect(mayUseMedia({ media: { mailapp: true } }, "mailapp")).toBe(true);
@@ -369,20 +365,65 @@ describe("the account's settings", () => {
     });
 });
 
-describe("an app that leaves the account's list", () => {
-    const installed = (list: string[]) => (app: string) => list.includes(app) || app === "appstore";
-    it("is named once, and nothing of it stays on the desk; what is still installed stays as it was", () => {
-        const desk = { open: ["forum", "evil", "appstore"], routes: { forum: "/c/x", evil: "/pay", gone: "/old" } };
-        expect(leftTheList(desk, ["forum", "evil", "appstore"], installed(["forum"]))).toEqual(["evil", "gone"]);
-        expect(desk).toEqual({ open: ["forum", "appstore"], routes: { forum: "/c/x" } });
+describe("shown to the person or not: what the dock tells each page (decision 40)", () => {
+    it("the app in front is shown, and no other, though every frame is kept", () => {
+        const at = { active: "forum", visible: true };
+        expect(isShown({ app: "forum" }, at)).toBe(true);
+        expect(isShown({ app: "mining" }, at)).toBe(false);
+        // The desktop in front: no app's page is shown.
+        expect(isShown({ app: "forum" }, { active: undefined, visible: true })).toBe(false);
     });
-    it("names a loaded app the desk no longer has (its frame is still there)", () => {
-        const desk = { open: [], routes: {} };
-        expect(leftTheList(desk, ["evil"], installed([]))).toEqual(["evil"]);
+    it("with the dock's own tab hidden nothing is shown, the app in front included", () => {
+        expect(isShown({ app: "forum" }, { active: "forum", visible: false })).toBe(false);
     });
-    it("names nothing while every app is in the list", () => {
-        const desk = { open: ["forum"], routes: { forum: "/" } };
-        expect(leftTheList(desk, ["forum", "appstore"], installed(["forum"]))).toEqual([]);
-        expect(desk).toEqual({ open: ["forum"], routes: { forum: "/" } });
+    it("an approval page is on top of the app that asked: shown while that app is in front, whose page it is does not matter", () => {
+        const approval = { app: "tokens", asked: { askerApp: "invite" } };
+        expect(isShown(approval, { active: "invite", visible: true })).toBe(true);
+        expect(isShown(approval, { active: "tokens", visible: true })).toBe(false);
+        expect(isShown(approval, { active: "invite", visible: false })).toBe(false);
+    });
+
+    const state = (active: string | undefined, visible: boolean, pages: [number, string][]) => pages.map(([id, app]) => [id, isShown({ app }, { active, visible })] as const);
+    const PAGES: [number, string][] = [
+        [1, "forum"],
+        [2, "mining"],
+    ];
+    it("a page is told nothing before its hello: the hello says how it starts", () => {
+        const front = makeFront<number>();
+        expect(front.changes(state("forum", true, PAGES))).toEqual([]);
+    });
+    it("switching to another app tells the one that went to the back, and the one that came to the front, once each", () => {
+        const front = makeFront<number>();
+        front.greeted(1, true);
+        expect(front.changes(state("forum", true, PAGES))).toEqual([]);
+        // Mining is opened: its frame is made, Forum goes to the back. Mining has not said hello yet.
+        expect(front.changes(state("mining", true, PAGES))).toEqual([[1, false]]);
+        front.greeted(2, true);
+        // Said again with nothing changed (the dock draws often): nobody is told twice.
+        expect(front.changes(state("mining", true, PAGES))).toEqual([]);
+        // Back to Forum: both are told.
+        expect(front.changes(state("forum", true, PAGES))).toEqual([
+            [1, true],
+            [2, false],
+        ]);
+    });
+    it("hiding the dock's tab tells the app in front; the ones in the back were told already; showing it again tells the one in front alone", () => {
+        const front = makeFront<number>();
+        front.greeted(1, true);
+        front.greeted(2, false);
+        expect(front.changes(state("forum", false, PAGES))).toEqual([[1, false]]);
+        expect(front.changes(state("forum", true, PAGES))).toEqual([[1, true]]);
+    });
+    it("a page loaded in the back is told so in its hello, and then only when it comes to the front", () => {
+        const front = makeFront<number>();
+        front.greeted(2, false);
+        expect(front.changes(state("forum", true, PAGES))).toEqual([]);
+        expect(front.changes(state("mining", true, PAGES))).toEqual([[2, true]]);
+    });
+    it("a frame that is gone is forgotten: a new page under the same number starts from its own hello", () => {
+        const front = makeFront<number>();
+        front.greeted(1, true);
+        expect(front.changes([])).toEqual([]);
+        expect(front.changes(state(undefined, true, PAGES))).toEqual([]);
     });
 });
