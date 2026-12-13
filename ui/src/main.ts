@@ -47,14 +47,14 @@
 // the other, and then that landing page.
 import { type Appearance, type Settings, DOCK_APP, account, keepPreferences, openSettings, preferences } from "@psibase/common-lib/account";
 
-import { type Carried, askRuling, askedOnce, askingWords, atListing, blockWords, carriedWords, holdsPresses, keptPlace, mayFrame, mayGoOn, namedApp, outsideWords, refusedForNotInstalled, refusedWords, signInFirst, waitsForStore } from "./arrive";
-import { ACCOUNT_ROW, type Asked, type Carrier, type KeyRow, type PageId, type RootsState, CARRIES, startCarrier } from "./carry";
+import { type Carried, askedOnce, askingWords, atListing, carriedWords, holdsPresses, keptPlace, mayFrame, mayGoOn, mayPutOnTop, outsideWords, refusedForNotInstalled, refusedWords, signInFirst, waitsForStore } from "./arrive";
+import { ACCOUNT_ROW, type Asked, type Carrier, type KeyRow, type PageId, CARRIES, startCarrier } from "./carry";
 import { introLink } from "./intro-link";
 import { isAccount, peerRouter } from "./peer";
 // (The one list of what each app is called: read as text, as it is written.)
 import names from "../../../../../rust/psibase_client_plugin/apps.txt?raw";
 
-import { type Desk, type HomeSettings, type Named, HOME_SETTINGS, MEDIA_DEFAULT, mayUseMedia, frameAllow, cleanSettings, settingsKeyOf, closed, isWelcomeRoute, welcomeAsked, welcomeSteps, ICONS_KEY, MAX_ROUTE, STORE_KEY, address, appsOf, deskOf, favouritesOf, fuelPercent, isFavourite, isIcon, readIcons, toggleFavourite, whyNotShown, KEYS_APP, KEYS_NAME, appAt, appMayLeave, keysMayGo, keysPage, parted, partedNote, isApp, isRoute, opened, originOf, parse, read, said, widthClass, mayReachClosed, REACH_DEFAULT, leftTheList, mayAsk, asksBlocking, asksAllowing, asksWithout } from "./desk";
+import { type Desk, type HomeSettings, type Named, HOME_SETTINGS, MEDIA_DEFAULT, mayUseMedia, frameAllow, cleanSettings, settingsKeyOf, closed, isWelcomeRoute, welcomeAsked, welcomeSteps, ICONS_KEY, MAX_ROUTE, STORE_KEY, address, appsOf, deskOf, favouritesOf, fuelPercent, isFavourite, isIcon, readIcons, toggleFavourite, whyNotShown, KEYS_APP, KEYS_NAME, appAt, appMayLeave, keysMayGo, keysPage, parted, partedNote, isApp, isRoute, opened, originOf, parse, read, said, widthClass, mayReachClosed, REACH_DEFAULT, leftTheList } from "./desk";
 import "./dock.css";
 import type { OpenedWindow } from "./opener";
 import { invitedBy } from "./invited";
@@ -426,7 +426,6 @@ const show = (app: string, path: string | undefined, push: boolean, asker?: stri
     // (The person went somewhere while another app waited for the store's answer: that one no longer comes up.)
     pending = undefined;
     if (refused && app !== refused.askerApp) refused = undefined;
-    if (offer && app !== offer.askerApp) offer = undefined;
     active = app;
     const url = placeOf(app, route);
     if (push && url !== `${location.pathname}${location.search}${location.hash}`) history.pushState(null, "", url);
@@ -498,8 +497,6 @@ const showDesktop = (push: boolean) => {
     carried = undefined;
     pending = undefined;
     refused = undefined;
-    offer = undefined;
-    askedAt.clear();
     if (stray) {
         stray = undefined;
         drawDesktop();
@@ -574,7 +571,7 @@ const draw = () => {
     // What is on top of an app belongs to that app's place on the stage: shown only while it is in front.
     $("ask").hidden = !asking || asking.askerApp !== active;
     drawBar();
-    $("bar").hidden = wanted ? wanted.app !== active : offer ? offer.askerApp !== active : !refused || refused.askerApp !== active;
+    $("bar").hidden = wanted ? wanted.app !== active : !refused || refused.askerApp !== active;
 
     // An app whose page did not come up in its frame: said by the dock, over its place.
     const note = $("note");
@@ -731,7 +728,6 @@ const readDock = async (): Promise<boolean> => {
         peer.sync();
         // (The app an approval was refused for is installed now, or the app that asked is gone: nothing to say.)
         if (refused && (mayShow(refused.app) || !mayShow(refused.askerApp))) refused = undefined;
-        dropAsks();
         try {
             localStorage.setItem(DOCK_KEY, keepDock(localStorage.getItem(DOCK_KEY), as, apps));
         } catch {
@@ -964,19 +960,6 @@ const dropWelcomePage = (app: string) => {
     closed(desk, app);
 };
 
-/** The frame of an app whose page did not come up (`silent`) is taken away, so that showing the app makes it anew. */
-const tryAgain = (app: string) => {
-    if (!silent.has(app)) return;
-    const frame = frames.get(app);
-    if (frame) {
-        forget(frame);
-        frame.remove();
-        frames.delete(app);
-    }
-    greeted.delete(app);
-    silent.delete(app);
-};
-
 /** The itinerary is over (done, or left): nothing of it is kept, and no app stays at its welcome page. */
 const endWelcome = () => {
     if (!desk.welcome) return;
@@ -1052,75 +1035,6 @@ const INVITE_APP = "invite";
 let fuel: { percent: number } | "none" | undefined;
 /** The account's balance of the system token, as the wallet's plugin writes it, with the token's own name ("40.0000 PSI"). */
 let money: string | undefined;
-/**
- * THE ACCOUNT'S KEY ROOTS (packages/user/Vault/README.md, "Key roots"): whether the directory has them, as the
- * supervisor's frame says when the account's panel is opened (undefined: not said, or this network has no directory:
- * no row). They are published by ONE transaction of the account's, and ONLY ON THE PERSON'S PRESS of the row below:
- * nothing the dock or the supervisor does by itself sends it. `keysPressed`: the person pressed here, so the row
- * stays to say what became of it; `keysSaid`: why a press did not publish them.
- */
-let keys: RootsState | undefined;
-let keysBusy = false;
-let keysPressed = false;
-let keysSaid = "";
-const readKeys = () => {
-    const as = who;
-    if (!as || !carry || apart !== undefined || keysBusy || keys === "published") return;
-    void carry.roots(as, false).then(
-        (state) => {
-            if (who !== as || keysBusy) return;
-            keys = state;
-            drawPanels();
-        },
-        () => undefined,
-    );
-};
-/** THE PERSON'S PRESS on "Publish my older key roots" (the two OLD roots, `Roots`: what signing still reads until 9A is ruled; the keys of the new derivation are never published by a press, they ride a transaction and are listed under "Published keys"). `pressed`: the browser's word that a person made the press (`isTrusted`); anything else sends nothing. */
-const publishKeys = (pressed: boolean) => {
-    const as = who;
-    if (pressed !== true || !as || !carry || apart !== undefined || keysBusy || keys === "published") return;
-    keysBusy = true;
-    keysPressed = true;
-    keysSaid = "";
-    drawPanels();
-    void carry
-        .roots(as, true)
-        .then(
-            (state) => {
-                if (who !== as) return;
-                keys = state;
-            },
-            (e: unknown) => {
-                if (who !== as) return;
-                keysSaid = `Not published: ${e instanceof Error ? e.message : String(e)}`.slice(0, 200);
-            },
-        )
-        .finally(() => {
-            if (who !== as) return;
-            keysBusy = false;
-            drawPanels();
-        });
-};
-/** The row: shown while the roots are not published; after the person's press it says what became of it. */
-const keysRow = (): Node[] => {
-    if (keysBusy) return [el("div", { class: "item", id: "me-keys", "data-keys": "publishing" }, el("div", {}, "Publishing your older key roots…", el("small", {}, "One transaction of your account's, paid from your fuel.")))];
-    if (keys === undefined || (keys === "published" && !keysPressed)) return [];
-    if (keys === "published") return [el("div", { class: "item", id: "me-keys", "data-keys": "published" }, el("div", {}, "Your older key roots are published", el("small", {}, "Apps that still read them can find them.")))];
-    const why =
-        keysSaid ||
-        (keys === "other-passkey"
-            ? "Not published: this account's keys were published with another passkey than this device's. Nothing was sent."
-            : keys === "no-vault"
-              ? "Not published: this device's vault could not sign for the account just now. Nothing was sent."
-              : "");
-    return [
-        el(
-            "button",
-            { class: "item", type: "button", id: "me-keys", "data-do": "publish-keys", "data-keys": keys },
-            el("div", {}, "Publish my older key roots", el("small", {}, "Publishes this account's two older key roots on the chain, for apps that still sign with them or have not moved to the keys listed under Published keys. One transaction, paid from your fuel."), ...(why ? [el("small", { id: "me-keys-said" }, why)] : [])),
-        ),
-    ];
-};
 /**
  * THE ACCOUNT'S PUBLISHED KEYS, ONE AN APP (packages/user/KeyRoots/APP-KEYS-DESIGN.md): what others seal to for the
  * account in that app. An app's key is published with something the person does in the app; HERE THE PERSON SEES
@@ -1504,9 +1418,8 @@ const openPanel = (which: Panel, of: typeof view = "main") => {
     drawPanels();
     // (The account's figures as they are now, each time its panel is opened.)
     if (which === "me" && of === "main") void readFigures();
-    // (And whether its key roots are published: asked when the panel is opened, never at the dock's start.)
+    // (And its published keys: asked when the panel is opened, never at the dock's start.)
     if (which === "me" && of === "main") {
-        readKeys();
         readKeyRows();
         readChangedKeys();
     }
@@ -1723,7 +1636,6 @@ const takeSettings = () => {
     });
     // WHAT THE DESK KEPT BEFORE THERE WERE SETTINGS (the favourites, in `home.desk.v1`) is moved, once.
     if (mine.get().favourites === undefined && desk.favs !== undefined) mine.set({ favourites: desk.favs });
-    readAsksGone(as);
     const now = mine.get();
     if (now.favourites !== undefined) desk.favs = now.favourites;
     keepPreferences(who, { appearance: now.appearance });
@@ -1732,7 +1644,7 @@ const takeSettings = () => {
 /** The person chose how things look. */
 const choose = (appearance: Appearance) => {
     if (!who || !settings) return;
-    putSettings({ appearance });
+    settings.set({ appearance });
     keepPreferences(who, { appearance });
     tellPreferences();
     drawPanels();
@@ -1766,7 +1678,6 @@ const mePanel = (): (Node | string)[] => {
             el("a", { class: "item", id: "me-ways", href: "/ways.html" }, el("div", {}, `Ways to use ${networkLabel()}`, el("small", {}, "Web, installed, or the app: what each gives"))),
             ...reachRows(),
             ...mediaRows(),
-            ...askRows(),
             el("div", { class: "rule" }),
             el("button", { class: "item", type: "button", "data-do": "forget-places" }, el("div", {}, forgot ? "Forgotten" : "Forget where each app was", el("small", {}, "Each app then opens at its first page"))),
             synced ? el("p", { class: "said", id: "me-kept" }, "Kept in your files, sealed with your passkey: the same wherever you sign in.") : el("p", { class: "said", id: "me-kept" }, "Kept on this device, for ", acct(who), " only."),
@@ -1793,7 +1704,6 @@ const mePanel = (): (Node | string)[] => {
         el("div", { class: "rule" }),
         ...(isListed(PROFILE_APP) ? [el("button", { class: "item", type: "button", "data-open": PROFILE_APP }, "Profile")] : []),
         el("button", { class: "item", type: "button", "data-do": "manage" }, "Account & keys"),
-        ...keysRow(),
         ...keyRowsList(),
         ...changedKeysList(),
         el("button", { class: "item", type: "button", "data-do": "me-settings" }, "Settings"),
@@ -1847,24 +1757,6 @@ const mediaRows = (): Node[] => {
     ];
 };
 
-/**
- * "BLOCKED FROM ASKING FOR APPROVALS": each app the account blocked from the dock's bar, and the press that lets it
- * ask again. (The dock's settings move to a frame of their own on claude/ui-track; this row goes with the others.)
- */
-const askRows = (): Node[] => {
-    const now = { asks: asksNow() };
-    const named = Object.keys(now.asks ?? {}).filter((app) => !mayAsk(now, app) && inDock(app)).sort();
-    if (!named.length) return [];
-    return [
-        el("div", { class: "rule" }),
-        el("div", { class: "head" }, el("span", {}, "Blocked from asking for approvals")),
-        ...named.map((app) => {
-            const words = blockWords({ app, name: appOf(app)?.name ?? "" });
-            return el("button", { class: "item ask-row", type: "button", "data-do": "asks-allow", "data-app": app, "aria-label": `${namedApp(app, appOf(app)?.name ?? "")}: ${words.row}. ${words.allow}` }, mark(app, appOf(app)?.name ?? app), el("div", {}, namedApp(app, appOf(app)?.name ?? ""), el("small", {}, words.row)), el("span", { class: "grow" }), el("span", { class: "act" }, words.allow));
-        }),
-    ];
-};
-
 const drawPanels = () => {
     for (const which of ["net", "me", "intro"] as const) {
         const section = $(`panel-${which}`);
@@ -1889,11 +1781,7 @@ const drawPanels = () => {
 pwa.onChange(() => drawPanels());
 
 document.addEventListener("keydown", (event) => {
-    if (event.key === "Escape" && panel) return closePanel();
-    // (Escape, with the window of another app's question up: closed, nothing decided. Heard where the dock's own
-    // page has the keys: the title bar, which has them when the window comes up. A key pressed inside the owning
-    // app's page is that page's.)
-    if (event.key === "Escape" && asking) endAsking(true);
+    if (event.key === "Escape" && panel) closePanel();
 });
 
 // ---------------------------------------------------------------------
@@ -1921,10 +1809,6 @@ document.addEventListener("click", (event) => {
         // (The person went somewhere by themselves: a welcome they were in is over.)
         endWelcome();
         if (active) dropWelcomePage(active);
-        // A PRESS ON AN APP WHOSE PAGE DID NOT COME UP IS THE SECOND TRY: its frame is made again. (The note over it
-        // has no button for that, since one beside the same words read as "this will work now"; asking for the app
-        // again is the person's own doing, and what stopped it the first time may be gone.)
-        tryAgain(t.dataset.open);
         // (THE PERSON'S OWN PRESS on a row of the dock's: said as that where the app turns out not to be installed.)
         return show(t.dataset.open, t.dataset.path, true, undefined, "pressed");
     }
@@ -1946,7 +1830,7 @@ document.addEventListener("click", (event) => {
         toggleFavourite(desk, t.dataset.star, apps.map((a) => a.app));
         save();
         // (The list is one of the account's settings: the settings keep it.)
-        putSettings({ favourites: desk.favs });
+        settings?.set({ favourites: desk.favs });
         return drawPanels();
     }
     // ANOTHER ACCOUNT OF THIS DEVICE: the network's own round, at the top, which comes back TO THIS ADDRESS. The dock
@@ -1959,10 +1843,6 @@ document.addEventListener("click", (event) => {
     if (t.dataset.changedKey !== undefined) return adoptChangedKey(t.dataset.changedKey, event.isTrusted === true);
     if (t.dataset.dismissKey !== undefined) return dismissChangedKey(t.dataset.dismissKey, event.isTrusted === true);
     switch (t.dataset.do) {
-        case "publish-keys":
-            // THE PERSON'S OWN PRESS, as the browser says it (a click a script made is not one): the one thing that
-            // has the account's key roots published.
-            return publishKeys(event.isTrusted === true);
         case "desktop":
             closePanel();
             endWelcome();
@@ -1986,7 +1866,7 @@ document.addEventListener("click", (event) => {
             const app = t.dataset.app;
             if (!who || !settings || !app || !isApp(app)) return;
             const now = settings.get();
-            putSettings({ reach: { ...now.reach, [app]: !mayReachClosed(now, app) } });
+            settings.set({ reach: { ...now.reach, [app]: !mayReachClosed(now, app) } });
             peer.sync();
             drawPanels();
             return void document.querySelector<HTMLElement>(`#panel-me [data-do="reach"][data-app="${app}"]`)?.focus();
@@ -1996,7 +1876,7 @@ document.addEventListener("click", (event) => {
             const app = t.dataset.app;
             if (!who || !settings || !app || !isApp(app)) return;
             const now = settings.get();
-            putSettings({ media: { ...now.media, [app]: !mayUseMedia(now, app) } });
+            settings.set({ media: { ...now.media, [app]: !mayUseMedia(now, app) } });
             drawPanels();
             return void document.querySelector<HTMLElement>(`#panel-me [data-do="media"][data-app="${app}"]`)?.focus();
         }
@@ -2031,25 +1911,6 @@ document.addEventListener("click", (event) => {
         case "refused-ok":
             refused = undefined;
             return draw();
-        case "block-yes": {
-            // THE PERSON BLOCKS THE APP THAT ASKED AGAIN AT ONCE: one of the account's settings, and what that app
-            // has up now comes down undecided.
-            const app = offer?.askerApp;
-            if (!who || !settings || !app) return;
-            offer = undefined;
-            putSettings({ asks: asksBlocking(asksNow(), app) });
-            if (asking?.askerApp === app) return endAsking(true);
-            return draw();
-        }
-        case "block-no":
-            offer = undefined;
-            return draw();
-        case "asks-allow": {
-            const app = t.dataset.app;
-            if (!who || !settings || !app || !isApp(app)) return;
-            putSettings({ asks: asksAllowing(asksNow(), app) });
-            return drawPanels();
-        }
         case "outside-open":
             return openOutside();
         case "outside-no":
@@ -2256,8 +2117,6 @@ const drawAsking = () => {
     $("ask-mark").replaceChildren(mark(asking.app, appOf(asking.app)?.name ?? asking.app));
     $("ask-app").textContent = words.app;
     $("ask-why").textContent = words.why;
-    $("ask-x").setAttribute("aria-label", words.close);
-    $("ask-x").title = words.close;
     const waiting = $("ask-body").querySelector(".waiting");
     if (asking.greeted) waiting?.remove();
 };
@@ -2277,24 +2136,14 @@ const ask = (asked: Asked) => {
     // ONLY A PAGE OF AN APP THE ACCOUNT HAS INSTALLED (arrive.ts `mayPutOnTop`: the rule a frame on the stage is made
     // by, `mayShow`). An app the store lists that the person has not added is not framed here either: the call is
     // answered with its own refusal.
-    //
-    // ONE AT A TIME, AND AN APP THE ACCOUNT BLOCKED IS SHOWN NOTHING (arrive.ts `askRuling`). The app in question is
-    // the one WHOSE PAGE ASKS (`askerApp`, the dock's own frame), not the one whose page would answer. Its word is
-    // read from the settings as they are NOW, at every request: "Allow again" holds from the next request, with
-    // nothing loaded again.
-    const at = Date.now();
-    const now = { asking: !!asking, active, loaded: (app: string) => frames.has(app), mayShow, mayAsk: (app: string) => mayAsk({ asks: asksNow() }, app), last: askedAt.get(asked.askerApp), at };
-    const ruling = askRuling(asked, now);
-    if (ruling.does === "blocked") return void carry?.undecided(asked);
-    if (ruling.does !== "no") askedAt.set(asked.askerApp, at);
-    // IT ASKED AGAIN AT ONCE: the dock's own small bar offers to block it (`drawBar`). The request itself is treated
-    // as any other is.
-    if (ruling.offer) offer = { askerApp: asked.askerApp };
-    if (ruling.does !== "show") {
+    const now = { asking: !!asking, active, loaded: (app: string) => frames.has(app), mayShow };
+    if (!mayPutOnTop(asked, now)) {
         // THE PERSON IS TOLD where the one reason is that the app is not installed (`refused`, drawn by `drawBar`): the
         // asking app's call fails with the owning app's refusal, and without a word they would not know why.
-        if (refusedForNotInstalled(asked, now)) refused = { app: asked.app, askerApp: asked.askerApp };
-        if (refused || ruling.offer) draw();
+        if (refusedForNotInstalled(asked, now)) {
+            refused = { app: asked.app, askerApp: asked.askerApp };
+            draw();
+        }
         return void carry?.undecided(asked);
     }
     const frame = document.createElement("iframe");
@@ -2344,26 +2193,6 @@ const ask = (asked: Asked) => {
     });
     drawAsking();
     draw();
-    underAsking(true);
-};
-
-/**
- * WHAT IS UNDER THE WINDOW TAKES NO PRESS AND NO KEY while it is up: everything in the stage but the window itself is
- * `inert` (the app's frame, and whatever the dock shows there), so Tab does not walk into the app behind and a
- * screen reader does not read it. The dimmed part of the window lies over it and has no handler: a press on it does
- * nothing. Where the keys were is kept, and they go back there when the window is gone.
- */
-let keysWere: HTMLElement | null = null;
-const underAsking = (on: boolean) => {
-    for (const child of $("stage").children) if (child.id !== "ask") child.toggleAttribute("inert", on);
-    if (on) {
-        keysWere = document.activeElement instanceof HTMLElement && document.activeElement !== document.body ? document.activeElement : null;
-        $("ask").querySelector<HTMLElement>("header")?.focus({ preventScroll: true });
-    } else {
-        const back = keysWere;
-        keysWere = null;
-        if (back?.isConnected) back.focus({ preventScroll: true });
-    }
 };
 
 /** The approval page comes down. `undecided`: the person closed it, and the supervisor is told nothing was decided. */
@@ -2371,9 +2200,6 @@ const endAsking = (undecided: boolean) => {
     const was = asking;
     if (!was) return;
     asking = undefined;
-    // (When the app's last approval ended, by the dock's own clock: `askRuling`.)
-    askedAt.set(was.askerApp, Date.now());
-    underAsking(false);
     clearTimeout(was.timer);
     $("ask").classList.remove("hold");
     if (undecided) carry?.undecided(was);
@@ -2416,59 +2242,6 @@ const endAsking = (undecided: boolean) => {
  * own frame, as for the approval page itself.
  */
 let refused: { app: string; askerApp: string } | undefined;
-/**
- * AN APP THAT ASKED AGAIN AT ONCE (arrive.ts `askRuling`, `ASK_AGAIN_MS`): the dock offers, in its own bar, to block
- * its requests. Only the ASKING app is kept here: the app whose page would have answered has no part in it. Until
- * the person presses Block or "Not now", goes to another app, or the app leaves the account's list.
- */
-let offer: { askerApp: string } | undefined;
-/** When each app's page last had an approval put up, ended or refused because one was up: this page's memory only. */
-const askedAt = new Map<string, number>();
-/**
- * A BLOCK DOES NOT OUTLIVE THE APP'S REMOVAL, AND DROPPING IT SIGNS NOTHING. When the account's list was read and a
- * blocked app is not in it, the block is dropped HERE (this page's memory and a note on this device, `ASKS_GONE_KEY`)
- * and holds at once (`asksNow`). The account's settings file is not written for it: writing is a transaction of the
- * account's, and the person pressed nothing. The drop rides the next settings write the person causes
- * (`putSettings`), and the note is then cleared. (Removed and added again on another device between two reads here:
- * this device never saw it gone, and the block stays.)
- */
-const asksGone = new Set<string>();
-const ASKS_GONE_KEY = (account: string) => `home.asks.gone.v1.${account}`;
-const keepAsksGone = () => {
-    if (!who) return;
-    try {
-        if (asksGone.size) localStorage.setItem(ASKS_GONE_KEY(who), JSON.stringify([...asksGone]));
-        else localStorage.removeItem(ASKS_GONE_KEY(who));
-    } catch {
-        // Not kept: the drop holds for this page.
-    }
-};
-/** The note of this device, read when the account's settings are opened. */
-const readAsksGone = (account: string) => {
-    asksGone.clear();
-    try {
-        const kept: unknown = JSON.parse(localStorage.getItem(ASKS_GONE_KEY(account)) ?? "[]");
-        if (Array.isArray(kept)) for (const app of kept) if (isApp(app)) asksGone.add(app);
-    } catch {
-        // Nothing kept.
-    }
-};
-/** Which apps are blocked NOW: the account's setting without the blocks dropped here. */
-const asksNow = (): Record<string, boolean> | undefined => asksWithout(settings?.get().asks, asksGone);
-const dropAsks = () => {
-    if (offer && !mayShow(offer.askerApp)) offer = undefined;
-    const before = asksGone.size;
-    for (const app of Object.keys(settings?.get().asks ?? {})) if (!mayShow(app)) asksGone.add(app);
-    if (asksGone.size !== before) keepAsksGone();
-};
-/** A SETTINGS WRITE THE PERSON CAUSED (a press): what was dropped here rides in it. */
-const putSettings = (values: Partial<HomeSettings>) => {
-    if (!settings) return;
-    const riding = asksGone.size ? { asks: asksNow() ?? {} } : {};
-    asksGone.clear();
-    keepAsksGone();
-    settings.set({ ...riding, ...values });
-};
 /** What an app asked for and the person has not answered yet. */
 let wanted: { app: string; id: number; href: string; origin: string } | undefined;
 let outside: (Outside & { opened: OpenedWindow; host: string; named: boolean; watch: number }) | undefined;
@@ -2483,15 +2256,6 @@ const drawBar = () => {
             el("button", { class: "info", type: "button", "aria-label": "What this means", "data-tip": "That page belongs to another network. You may be asked to sign in there. It can only exchange messages with the app that asked." }),
             el("button", { class: "press", "data-do": "outside-open" }, "Open"),
             el("button", { class: "press quiet", "data-do": "outside-no" }, "Not now"),
-        );
-    } else if (offer) {
-        // (A phone has no room for the sentence: the short one, and "Not now" is a close control of 44.)
-        const narrow = document.body.dataset.width === "narrow";
-        const words = blockWords({ app: offer.askerApp, name: appOf(offer.askerApp)?.name ?? "" }, narrow);
-        bar.replaceChildren(
-            el("span", { class: "grow", id: "block-offer" }, el("b", {}, words.said), " ", words.then),
-            el("button", { class: "press", type: "button", "data-do": "block-yes" }, words.block),
-            narrow ? el("button", { class: "bar-x", type: "button", "data-do": "block-no", "aria-label": words.no, title: words.no }, "×") : el("button", { class: "press quiet", type: "button", "data-do": "block-no" }, words.no),
         );
     } else if (refused) {
         const words = refusedWords({ app: refused.app, name: storeKnown.get(refused.app)?.name ?? "", asker: { app: refused.askerApp, name: appOf(refused.askerApp)?.name ?? "" } });
@@ -2592,10 +2356,6 @@ const start = (account_: string | null) => {
     carry?.forgetOwn();
     fuel = undefined;
     money = undefined;
-    keys = undefined;
-    keysBusy = false;
-    keysPressed = false;
-    keysSaid = "";
     rows = undefined;
     changedKeys = [];
     changedMore = false;
@@ -2619,7 +2379,6 @@ const start = (account_: string | null) => {
     storeAskedOf.clear();
     storeAsking.clear();
     refused = undefined;
-    offer = undefined;
     featured = [];
     listed = undefined;
     listedMore = false;
@@ -2869,10 +2628,6 @@ const onDevice = (user: string) => {
     get money() {
         return money ?? null;
     },
-    /** Whether the account's key roots are published, as the supervisor's frame said when the panel was opened (null: not said), and whether a publication is under way. */
-    get keys() {
-        return { state: keys ?? null, busy: keysBusy, said: keysSaid };
-    },
     /** The account's published keys, an app each, as the supervisor's frame said (null: not said); the app whose row is being removed. */
     get keyRows() {
         return { rows: rows ?? null, busy: rowBusy, said: rowSaid, unread: rowsUnread };
@@ -2908,14 +2663,6 @@ const onDevice = (user: string) => {
     /** An approval that was not asked for because the app is not installed, as the dock's bar says it; null: none. */
     get refused() {
         return refused ? { ...refused } : null;
-    },
-    /** The app the dock's bar offers to block (it asked again at once), or null. */
-    /** Which apps the account has blocked from asking, as the dock holds it now (the setting without what was dropped here). */
-    get asks() {
-        return asksNow() ?? {};
-    },
-    get offer() {
-        return offer ? { ...offer } : null;
     },
     get asking() {
         return asking ? { app: asking.app, request: asking.request, asker: asking.askerApp } : null;
