@@ -483,10 +483,8 @@ await step(p, `an address that names an account that is NOT one of the dock's ap
     const state = await dockState(page);
     check(state.active === undefined && !state.open.includes(A) && !(A in state.routes) && state.frames.length === 0, `the dock kept it: ${JSON.stringify(state)}`);
     check(!(await page.locator(`#tiles [data-open="${A}"], #panel-net [data-open="${A}"]`).count()), "the account is listed among the dock's apps");
-    // Nothing of it is in what the dock keeps for the next visit. (The dock's page is loaded twice: where the tab
-    // was when it was last put away is kept for the installed app's next start, pwa.ts `home.pwa.last`, and is
-    // replaced when the tab is put away again, at the dock's own page.)
-    await reloadHome(p, A);
+    // Nothing of it is in what the dock keeps for the next visit: not in the desk, and not as the place the
+    // installed app starts at the next time (pwa.ts `home.pwa.last`, written as the tab leaves the address).
     await reloadHome(p, A);
     await page.waitForSelector('#tiles [data-open="tokens"]', { timeout: T });
     const kept = await page.evaluate(() => JSON.stringify(Object.entries(localStorage)));
@@ -618,6 +616,8 @@ const bought = async (ms = T) => {
         await page.waitForTimeout(150);
     }
 };
+/** Longer than the dock's two seconds (arrive.ts ASK_AGAIN_MS), so that the next request is not "at once". */
+const QUIET = 2400;
 const approval = () => page.frames().find((f) => f.parentFrame() === page.mainFrame() && new URL(f.url() || "about:blank").host === `tokens.${root}` && new URL(f.url()).pathname === "/approve.html");
 
 await step(p, "the shop asks the wallet for a payment nothing covers: THE WALLET'S OWN approval page comes up on top of the shop, inside the dock, named as the wallet's; the tab went nowhere and the shop's call waits", async () => {
@@ -626,8 +626,37 @@ await step(p, "the shop asks the wallet for a payment nothing covers: THE WALLET
     await startBuying("dock one");
     await page.waitForSelector("#ask:not([hidden])", { timeout: T });
     const said = (await page.locator("#ask > header").innerText()).replace(/\s+/g, " ");
-    // (The asking app is named as the dock names the account it stands at: the one list's name for `bridge`.)
-    check(said.includes('@tokens ("Wallet")') && said.includes('@bridge ("Token Bridge") asked for this'), `the dock's bar over it says: ${said}`);
+    // THE WINDOW'S TITLE BAR IS THE DOCK'S, AND SAYS A GRANT: who wants to act through whom, both by their accounts
+    // first (the asking app is named as the dock names the account it stands at: the one list's name for `bridge`).
+    // The words are the dock's own from the two accounts it knows; the framed page has no say in them.
+    check(said.includes('@bridge ("Token Bridge") wants to act through @tokens ("Wallet")') && said.includes("@tokens's own page"), `the window's title bar says: ${said}`);
+    // A WINDOW, NOT THE WHOLE SCREEN (on a desktop): narrower than the stage, with the app visible around it.
+    const box = await page.evaluate(() => {
+        const r = (e) => e.getBoundingClientRect();
+        const head = r(document.querySelector("#ask > header"));
+        const body = r(document.getElementById("ask-body"));
+        const stage = r(document.getElementById("stage"));
+        return { width: head.width, bodyWidth: body.width, top: head.top - stage.top, bottom: stage.bottom - body.bottom, stage: stage.width, joined: Math.abs(head.bottom - body.top) < 2 };
+    });
+    check(box.width <= 520 && box.width === box.bodyWidth && box.joined && box.stage - box.width > 200 && box.top > 20 && box.bottom > 20, `the window in the stage: ${JSON.stringify(box)}`);
+    // THE APP UNDERNEATH TAKES NO PRESS AND NO KEY. A press on the dimmed part does nothing: the window stays, the
+    // asking page hears no click, and its call still waits. Tab never reaches the asking app's frame.
+    await frameOf(page, SHOP).evaluate(() => {
+        window.clicks = 0;
+        document.addEventListener("click", () => window.clicks++, true);
+    });
+    await page.mouse.click(40, 300);
+    await page.mouse.click(1240, 860);
+    await page.waitForTimeout(300);
+    check(await page.locator("#ask").isVisible(), "a press on the dimmed part closed the window");
+    check((await frameOf(page, SHOP).evaluate(() => window.clicks)) === 0, "a press on the dimmed part reached the app underneath");
+    check(await page.evaluate((shop) => document.querySelector(`#stage iframe[data-app="${shop}"]`).inert === true, SHOP), "the asking app's frame is not inert under the window");
+    const walked = [];
+    for (let i = 0; i < 10; i++) {
+        await page.keyboard.press("Tab");
+        walked.push(await page.evaluate(() => { const a = document.activeElement; return a?.tagName === "IFRAME" ? `iframe:${a.dataset.app ?? a.id ?? ""}:${a.closest("#ask") ? "window" : "under"}` : (a?.id || a?.tagName || ""); }));
+    }
+    check(!walked.some((w) => w.endsWith(":under")), `Tab reached a frame under the window: ${walked.join(" > ")}`);
     // IT TAKES NO PRESS AT FIRST: the page on top is not given the pointer for a moment after it appears, so a press
     // that was on its way to the asking app's page does not land on Approve.
     check(await page.evaluate(() => document.getElementById("ask").classList.contains("hold") && getComputedStyle(document.querySelector("#ask iframe")).pointerEvents === "none"), "the approval page takes presses from the moment it appears");
@@ -653,7 +682,9 @@ await step(p, "the person approves ON THE WALLET'S PAGE: it comes down, the shop
     await page.waitForSelector("#ask:not(.hold)", { timeout: T });
     await approval().getByTestId("approve-yes").click();
     const result = await bought();
-    await page.waitForSelector("#ask", { state: "hidden", timeout: T });
+    // THE WINDOW GOES when the owning app says it is done (the supervisor's dock-dismiss), with its page.
+    await page.waitForSelector("#ask", { state: "hidden", timeout: 10000 }).catch(() => undefined);
+    check(!(await page.locator("#ask").isVisible()), `the window is still up after the wallet's page was answered (the shop's call: ${JSON.stringify(result).slice(0, 80)})`);
     check(!approval(), "the wallet's approval page is still there");
     check(pushes.length === from + 1, `pushed ${pushes.length - from} transaction(s); the call: ${JSON.stringify(result)}`);
     check(result.ok && String(result.value).startsWith("paid"), `the shop's call: ${JSON.stringify(result)}`);
@@ -666,6 +697,9 @@ await step(p, "the person approves ON THE WALLET'S PAGE: it comes down, the shop
 await step(p, "asked again and closed with \"Not now\": the page comes down, the shop's call is answered with the wallet's own refusal, nothing is pushed, nobody navigated", async () => {
     const before = tops().length;
     const from = pushes.length;
+    // (More than the dock's two seconds after the last window went: an app that asks again at once is offered a block,
+    // and that is the step after these.)
+    await page.waitForTimeout(QUIET);
     await startBuying("dock two");
     await page.waitForSelector("#ask:not([hidden])", { timeout: T });
     // (The place for it is shown before its frame has an address: waited for, not assumed.)
@@ -674,6 +708,7 @@ await step(p, "asked again and closed with \"Not now\": the page comes down, the
         await page.waitForTimeout(100);
     }
     await approval().getByTestId("approve-yes").waitFor({ timeout: T });
+    check((await page.locator("#ask-x").getAttribute("aria-label")) === "Close: nothing is decided", "the window's close control does not say what it does");
     await page.click('#ask [data-do="ask-close"]');
     const result = await bought();
     check(!result.ok && /needs-user: tokens [0-9a-f]{32}/.test(result.error), `the shop's call: ${JSON.stringify(result)}`);
@@ -682,9 +717,31 @@ await step(p, "asked again and closed with \"Not now\": the page comes down, the
     return result.error.slice(0, 100);
 });
 
+await step(p, "asked again and closed with ESCAPE from the window's title bar: the same as its close control; and the keys go back to where they were", async () => {
+    const from = pushes.length;
+    await page.waitForTimeout(QUIET);
+    await startBuying("dock escape");
+    await page.waitForSelector("#ask:not([hidden])", { timeout: T });
+    for (const end = Date.now() + T; !approval(); ) {
+        if (Date.now() > end) throw new Error("the wallet's approval page did not come up");
+        await page.waitForTimeout(100);
+    }
+    await approval().getByTestId("approve-yes").waitFor({ timeout: T });
+    // (Escape is heard by the dock where the dock's own page has the keys: its title bar. A key pressed inside the
+    // owning app's page is that page's, and the dock does not hear it.)
+    await page.focus("#ask-x");
+    await page.keyboard.press("Escape");
+    const result = await bought();
+    check(!result.ok && /needs-user: tokens [0-9a-f]{32}/.test(result.error), `the shop's call: ${JSON.stringify(result)}`);
+    check(!(await page.locator("#ask").isVisible()) && !approval() && pushes.length === from, "after Escape the window, or its page, is still there, or something was pushed");
+    check(await page.evaluate((shop) => document.querySelector(`#stage iframe[data-app="${shop}"]`).inert === false, SHOP), "the asking app's frame is still inert after the window is gone");
+    return result.error.slice(0, 80);
+});
+
 await step(p, "declined on the wallet's page: it comes down and the shop hears \"declined\"", async () => {
     const from = pushes.length;
-    await startBuying("dock two");
+    await page.waitForTimeout(QUIET);
+    await startBuying("dock three");
     await page.waitForSelector("#ask:not([hidden])", { timeout: T });
     await page.waitForTimeout(1500);
     await page.waitForSelector("#ask:not(.hold)", { timeout: T });
@@ -692,6 +749,222 @@ await step(p, "declined on the wallet's page: it comes down and the shop hears \
     const result = await bought();
     check(result.ok && result.value === "declined" && pushes.length === from, `the shop's call: ${JSON.stringify(result)}; pushed ${pushes.length - from}`);
     await page.waitForSelector("#ask", { state: "hidden", timeout: T });
+});
+
+/** A second call of the shop's, beside the first: `window.also` holds what became of it. */
+const startAlso = (memo) =>
+    frameOf(page, SHOP).evaluate((args) => {
+        window.also = undefined;
+        window.plugin.call("shop_buy", args).then(
+            (value) => (window.also = { ok: true, value }),
+            (error) => (window.also = { ok: false, error: String(error?.message ?? error) }),
+        );
+    }, buy(memo));
+const also = async (ms = T) => {
+    const end = Date.now() + ms;
+    for (;;) {
+        const b = await frameOf(page, SHOP).evaluate(() => window.also);
+        if (b) return b;
+        if (Date.now() > end) throw new Error("the shop's second call was not answered");
+        await page.waitForTimeout(100);
+    }
+};
+/** The approval pages the dock has up now: their addresses. */
+const approvals = () => page.frames().filter((f) => f.parentFrame() === page.mainFrame() && new URL(f.url() || "about:blank").pathname === "/approve.html").map((f) => f.url());
+const windowUp = async () => {
+    // (A call that is answered with no window having come up is said with its answer, not as a wait that ran out.)
+    for (const end = Date.now() + T; !(await page.locator("#ask").isVisible()); ) {
+        const answered = await frameOf(page, SHOP).evaluate(() => window.bought);
+        if (answered && !(await page.locator("#ask").isVisible())) throw new Error(`no window came up, and the shop's call was answered: ${JSON.stringify(answered).slice(0, 300)}`);
+        if (Date.now() > end) throw new Error("no window came up, and the shop's call was not answered");
+        await page.waitForTimeout(100);
+    }
+    for (const end = Date.now() + T; !approval(); ) {
+        if (Date.now() > end) throw new Error("the wallet's approval page did not come up");
+        await page.waitForTimeout(100);
+    }
+};
+/**
+ * Decline on the wallet's page: DECIDED, so the request no longer waits in the wallet. (The wallet takes eight
+ * waiting requests of one app for one account and then no more until they are decided or run out; a request that the
+ * dock closes, refuses as busy or shows nothing for is still waiting there. These steps leave seven.)
+ */
+const declineIt = async () => {
+    await page.waitForTimeout(1500);
+    await page.waitForSelector("#ask:not(.hold)", { timeout: T });
+    await approval().getByTestId("approve-no").click();
+    const result = await bought();
+    await page.waitForSelector("#ask", { state: "hidden", timeout: T });
+    check(result.ok && result.value === "declined", `declined on the wallet's page, the call: ${JSON.stringify(result)}`);
+};
+const offerText = async () => (await page.locator("#block-offer").isVisible().catch(() => false)) ? (await page.locator("#bar").innerText()).replace(/\s+/g, " ").trim() : "";
+/** Which apps are blocked, as the dock holds it now; and as the account's settings record has it (what was last written or read). */
+const blockedNow = () => page.evaluate(() => window.__home.asks);
+const blockedStored = () => page.evaluate(() => window.__home.settings.values?.asks ?? {});
+const OFFER = `Block @${SHOP} ("Token Bridge") from making requests? You can re-enable it in Settings.`;
+
+await step(p, "ONE WINDOW AT A TIME, and an app that asks again at once: a second request while the window is up is neither stacked nor kept (answered with the wallet's refusal at once, the first still waits); the dock's own bar then offers to block the ASKING app, and \"Not now\" takes the bar away and leaves the window", async () => {
+    const from = pushes.length;
+    // (The last window went more than two seconds ago: this one is not "at once", and nothing is offered for it.)
+    await page.waitForTimeout(QUIET);
+    await startBuying("one at a time: first");
+    await windowUp();
+    const first = approvals();
+    check(first.length === 1, `the approval pages up: ${first.join(", ")}`);
+    await page.waitForTimeout(400);
+    check((await offerText()) === "" && (await page.evaluate(() => window.__home.offer)) === null, `a request that came ${QUIET} ms after the last one ended is offered a block: "${await offerText()}"`);
+    await startAlso("one at a time: second");
+    const second = await also();
+    check(!second.ok && /needs-user: tokens [0-9a-f]{32}/.test(second.error), `the second call, made while the window was up: ${JSON.stringify(second)}`);
+    const now = approvals();
+    check(now.length === 1 && now[0] === first[0] && (await page.locator("#ask-body iframe").count()) === 1, `after the second request the approval pages up are: ${now.join(", ")} (the first was ${first[0]})`);
+    check((await frameOf(page, SHOP).evaluate(() => window.bought)) === undefined, "the first call was answered when the second was refused");
+    // THE BAR IS THE DOCK'S OWN, names the app WHOSE PAGE ASKED (not the wallet), and is over the dimmed part: it
+    // takes a press while the window is up.
+    await page.waitForSelector("#block-offer", { timeout: T });
+    const said = await offerText();
+    check(said.startsWith(OFFER) && !/@tokens/.test(said), `the bar says: ${said}`);
+    check(JSON.stringify(await page.evaluate(() => window.__home.offer)) === JSON.stringify({ askerApp: SHOP }), `the dock offers to block ${JSON.stringify(await page.evaluate(() => window.__home.offer))}`);
+    await shot("5-block-offer");
+    await page.click('#bar [data-do="block-no"]');
+    check((await offerText()) === "" && (await page.locator("#ask").isVisible()) && approvals().length === 1, "after \"Not now\" on the bar: the bar is still there, or the window is not");
+    check(JSON.stringify(await blockedNow()) === "{}", `"Not now" blocked something: ${JSON.stringify(await blockedNow())}`);
+    await declineIt();
+    check(pushes.length === from, `pushed ${pushes.length - from}`);
+    return `the second call: ${second.error.slice(0, 60)}; the bar: "${said}"`;
+});
+
+// A BLOCKED APP'S REQUEST SHOWS NOTHING, at once or later: watched from before the call until after its answer.
+const watch = async (memo) => {
+    await page.evaluate(() => {
+        window.__sawAsk = 0;
+        window.__askWatch = new MutationObserver(() => { if (!document.getElementById("ask").hidden || document.querySelector("#ask-body iframe") || document.getElementById("block-offer")) window.__sawAsk++; });
+        window.__askWatch.observe(document.body, { subtree: true, childList: true, attributes: true });
+    });
+    await startBuying(memo);
+    // (Until the call is answered, or something is shown: a window that came up is said, not waited out.)
+    let answer;
+    for (const end = Date.now() + T; Date.now() < end; ) {
+        answer = await frameOf(page, SHOP).evaluate(() => window.bought);
+        if (answer || (await page.evaluate(() => window.__sawAsk)) > 0) break;
+        await page.waitForTimeout(100);
+    }
+    await page.waitForTimeout(500);
+    const saw = await page.evaluate(() => { window.__askWatch.disconnect(); return window.__sawAsk; });
+    return { answer: answer ?? { ok: false, error: "not answered" }, saw, frames: approvals() };
+};
+
+await step(p, `BLOCK: the app asks again under two seconds after its last request was decided; its window comes up AND the bar offers the block; on Block the window comes down undecided and the setting names ${SHOP} (the asking app) and not the wallet; its next request shows NOTHING and is refused at once; one transaction, the account's settings file`, async () => {
+    const from = pushes.length;
+    await page.evaluate(() => (window.__sameLoad = true));
+    await startBuying("block: asked again at once");
+    await windowUp();
+    await page.waitForSelector("#block-offer", { timeout: T });
+    check((await offerText()).startsWith(OFFER), `the bar says: ${await offerText()}`);
+    await page.click('#bar [data-do="block-yes"]');
+    const closed = await bought();
+    check(!closed.ok && /needs-user: tokens [0-9a-f]{32}/.test(closed.error), `the call whose window was up when the app was blocked: ${JSON.stringify(closed)}`);
+    check(!(await page.locator("#ask").isVisible()) && approvals().length === 0 && (await offerText()) === "", "after Block the window, its page or the bar is still there");
+    check(JSON.stringify(await blockedNow()) === JSON.stringify({ [SHOP]: false }), `the account's setting after Block: ${JSON.stringify(await blockedNow())}`);
+    await page.waitForTimeout(QUIET);
+    const later = await watch("block: blocked, asked later");
+    check(!later.answer.ok && /needs-user: tokens [0-9a-f]{32}/.test(later.answer.error) && later.saw === 0 && later.frames.length === 0, `a blocked app asked: ${JSON.stringify(later)}`);
+    // ONE TRANSACTION, AND IT IS THE ACCOUNT'S SETTINGS FILE (the person pressed Block: the setting is written to
+    // their files as every setting of the dock's is). No payment: nothing of the shop's or the wallet's.
+    for (const end = Date.now() + 10000; pushes.length === from && Date.now() < end; ) await page.waitForTimeout(200);
+    check(pushes.length === from + 1, `${pushes.length - from} transaction(s) were pushed (one is due: the settings file)`);
+    return `blocked: ${JSON.stringify(await blockedNow())}; its call: ${later.answer.error.slice(0, 60)}`;
+});
+
+await step(p, `ALLOW AGAIN, in the account's panel: the row names @${SHOP} and says its approval requests are blocked; one press and the row is gone, and the app's NEXT request brings the wallet's page up, in the SAME load of the dock's page in which it was blocked`, async () => {
+    // (The mark was put on the dock's page before the app was blocked: block, allow and the request are one load.)
+    await page.click("#me");
+    await page.waitForSelector("#panel-me.open", { timeout: T });
+    await page.click('#panel-me [data-do="me-settings"]');
+    const row = page.locator(`#panel-me [data-do="asks-allow"][data-app="${SHOP}"]`);
+    await row.waitFor({ timeout: T });
+    const text = (await row.innerText()).replace(/\s+/g, " ");
+    check(text.includes(`@${SHOP} ("Token Bridge")`) && text.includes("Approval requests: blocked") && text.includes("Allow again"), `the row says: ${text}`);
+    check((await page.locator('#panel-me [data-do="asks-allow"]').count()) === 1, "more than one app is shown as blocked");
+    await shot("6-blocked-row");
+    await row.click();
+    await page.waitForFunction((shop) => !document.querySelector(`#panel-me [data-do="asks-allow"][data-app="${shop}"]`), SHOP, { timeout: T });
+    check(JSON.stringify(await blockedNow()) === "{}", `after "Allow again" the setting is ${JSON.stringify(await blockedNow())}`);
+    await page.keyboard.press("Escape");
+    await page.waitForFunction(() => window.__home.panel === null, null, { timeout: T }).catch(() => page.click("#here"));
+    await startBuying("allowed again");
+    await windowUp();
+    check((await page.evaluate(() => window.__sameLoad)) === true, "the dock's page was loaded again before the app could ask");
+    check((await offerText()) === "", `the first request after "Allow again" is offered a block: ${await offerText()}`);
+    await declineIt();
+    return text;
+});
+
+await step(p, `A BLOCK IS KEPT WITH THE ACCOUNT'S SETTINGS AND DOES NOT OUTLIVE THE APP'S REMOVAL: ${SHOP} is blocked again and the dock loaded anew still shows nothing for it; then it leaves the account's list (the chain's pre-added list, here) and the dock reads its list: the setting no longer names it; put back, its request brings the wallet's page up`, async () => {
+    await startBuying("removal: asked again at once");
+    await windowUp();
+    await page.waitForSelector("#block-offer", { timeout: T });
+    const start = pushes.length;
+    await page.click('#bar [data-do="block-yes"]');
+    await bought();
+    check(JSON.stringify(await blockedNow()) === JSON.stringify({ [SHOP]: false }), `blocked again: ${JSON.stringify(await blockedNow())}`);
+    // (The person's press on Block wrote the settings file: one transaction, waited for so that it is not counted below.)
+    for (const end = Date.now() + 15000; pushes.length === start && Date.now() < end; ) await page.waitForTimeout(200);
+    await page.waitForTimeout(1500);
+    check(pushes.length === start + 1, `Block pushed ${pushes.length - start} transaction(s)`);
+    // KEPT WITH THE ACCOUNT'S SETTINGS: the dock loaded anew still has it, and still shows nothing.
+    await harnessIn(SHOP);
+    await page.waitForFunction(() => window.__home.store.read === true, null, { timeout: T });
+    check(JSON.stringify(await blockedNow()) === JSON.stringify({ [SHOP]: false }), `loaded anew, the setting is ${JSON.stringify(await blockedNow())}`);
+    const anew = await watch("block: blocked, the dock loaded anew");
+    check(!anew.answer.ok && /needs-user: tokens [0-9a-f]{32}/.test(anew.answer.error) && anew.saw === 0 && anew.frames.length === 0, `loaded anew, a blocked app asked: ${JSON.stringify(anew)}`);
+    const list = await page.evaluate(async () => {
+        const r = await fetch("/proxy/appstore/graphql", { method: "POST", headers: { "Content-Type": "application/graphql" }, body: "{ preAdded }", cache: "no-store" });
+        return (await r.json()).data.preAdded;
+    });
+    check(list.includes(SHOP), `the pre-added list is ${JSON.stringify(list)}`);
+    setPreAdded(list.filter((app) => app !== SHOP));
+    try {
+        await reloadHome(p, A);
+        check(!(await seen(page)).apps.includes(SHOP), `${SHOP} is still one of ${A}'s apps`);
+        await page.waitForFunction(() => Object.keys(window.__home.asks).length === 0, null, { timeout: 5000 }).catch(() => undefined);
+        check(JSON.stringify(await blockedNow()) === "{}", `with ${SHOP} gone from the account's list the dock still holds ${JSON.stringify(await blockedNow())} blocked`);
+        // DROPPING IT SIGNED NOTHING: the person pressed nothing, so no transaction is theirs to sign. (The account's
+        // settings file still names the app; the drop is this device's until a write the person causes.)
+        await page.waitForTimeout(3000);
+        check(pushes.length === start + 1, `${pushes.length - start - 1} transaction(s) were signed with no press, when ${SHOP} left the account's list`);
+        check(JSON.stringify(await blockedStored()) === JSON.stringify({ [SHOP]: false }), `the settings record, with nothing written: ${JSON.stringify(await blockedStored())}`);
+    } finally {
+        setPreAdded(list);
+    }
+    await harnessIn(SHOP);
+    await page.waitForFunction((shop) => window.__home.store.read === true && window.__home.store.apps.includes(shop), SHOP, { timeout: T });
+    // (Loaded anew with the app back in the list: the drop was kept on this device, not only in the page that saw it gone.)
+    check(JSON.stringify(await blockedNow()) === "{}", `with ${SHOP} back and the dock loaded anew, the dock holds ${JSON.stringify(await blockedNow())} blocked`);
+    // (The frame the dock made for the harness's address is the app's, in front: its request is one for the app in front.)
+    await pressApp(page, "tokens");
+    await page.waitForFunction(() => window.__home.active === "tokens" && window.__home.frames.includes("tokens"), null, { timeout: T });
+    await pressApp(page, SHOP);
+    await page.waitForFunction((shop) => window.__home.active === shop, SHOP, { timeout: T });
+    await startBuying("removal: back, and asks");
+    await windowUp();
+    await declineIt();
+    check(pushes.length === start + 1, `${pushes.length - start - 1} transaction(s) were signed with no press by now`);
+    // THE DROP RIDES THE NEXT SETTINGS WRITE THE PERSON CAUSES: they choose Dark, ONE transaction, and the record no
+    // longer names the app. (Then Auto again, as the walk found it.)
+    await page.click("#me");
+    await page.waitForSelector("#panel-me.open", { timeout: T });
+    await page.click('#panel-me [data-do="me-settings"]');
+    await page.click('#panel-me [data-do="look-dark"]');
+    for (const end = Date.now() + 15000; pushes.length === start + 1 && Date.now() < end; ) await page.waitForTimeout(200);
+    await page.waitForTimeout(1500);
+    check(pushes.length === start + 2, `choosing Dark pushed ${pushes.length - start - 1} transaction(s)`);
+    check(JSON.stringify(await blockedStored()) === "{}" && JSON.stringify(await blockedNow()) === "{}", `after a settings write of the person's own the record still names ${JSON.stringify(await blockedStored())}`);
+    await page.click('#panel-me [data-do="look-auto"]');
+    for (const end = Date.now() + 15000; pushes.length === start + 2 && Date.now() < end; ) await page.waitForTimeout(200);
+    await page.keyboard.press("Escape");
+    await page.waitForFunction(() => window.__home.panel === null, null, { timeout: 3000 }).catch(() => page.click("#here"));
+    return "the block went with the app, and nothing was signed for it";
 });
 
 await step(p, "a WINDOW of another network: the app asks, the dock asks the person in its own bar naming the host, nothing opens before Open; the window is told which app asks, messages pass both ways, and it cannot send the dock's tab away", async () => {
@@ -841,7 +1114,7 @@ await step(p, "ON AN APP'S OWN HOST (not in the dock): the same request is refus
     }
 });
 
-await step(p, "a browser that does not say where a request comes from: the app's host refuses the dock, and the dock says so in plain words with a link that opens the app in its own tab (no button that leads back to the same thing)", async () => {
+await step(p, "a browser that does not say where a request comes from: the app's host refuses the dock, and the dock says so in plain words with a link that opens the app in its own tab (no button that leads back to the same thing); once what refused it is gone, pressing the app again brings it up", async () => {
     // WHAT THE NODE DOES with a frame's document asked for by a page of this network that does not say which page:
     // asked here directly, with the browser's own labels for such a request and no Referer; and with the dock's
     // Referer, for comparison.
@@ -878,11 +1151,19 @@ await step(p, "a browser that does not say where a request comes from: the app's
     const refused = await frameOf(page, "ipfs")?.evaluate(() => document.body?.innerText ?? "").catch(() => "");
     await context.unroute(`${files}/**`);
     await shot("7-no-referer");
-    // (The refusal was this walk's own doing. The dock offers no second try for a frame that did not come up, since
-    // one that led back to the same thing never helped; the person loads the dock again, and so does the walk, so
-    // that Files is opened below as it is.)
-    await reloadHome(p, A);
-    return `the node: 403 with no Referer, ${said.status()} with the dock's; the dock: "${words}"; the frame holds the node's refusal: ${String(refused).slice(0, 90)}`;
+    // A PRESS ON THE APP AGAIN IS THE SECOND TRY. What refused it is gone (it was this walk's own doing): the dock
+    // makes the frame anew, Files comes up in it, and the note is gone. The dock's page was not loaded again.
+    const loadsBefore = tops().length;
+    await pressApp(page, "ipfs");
+    let again = "";
+    for (const end = Date.now() + T; !/Your files/.test(again); ) {
+        if (Date.now() > end) throw new Error(`pressed again, Files did not come up: the dock says "${(await note.innerText().catch(() => "")).replace(/\s+/g, " ")}"; its frame holds "${again.slice(0, 120)}"`);
+        await page.waitForTimeout(200);
+        again = (await frameOf(page, "ipfs")?.evaluate(() => document.body?.innerText ?? "").catch(() => "")) ?? "";
+    }
+    check(!(await note.isVisible()) && !(await page.evaluate(() => window.__home.silent.includes("ipfs"))), "Files is up and the dock's note is still over it");
+    check(tops().slice(loadsBefore).every((url) => new URL(url).host === `home.${root}`), "the tab left the dock for the second try");
+    return `the node: 403 with no Referer, ${said.status()} with the dock's; the dock: "${words}"; the frame held the node's refusal: ${String(refused).slice(0, 90)}; pressed again, Files came up`;
 });
 
 // EVERY APP OF THE DOCK'S LIST, one by one, as a person opens it: after its one round its page is in its frame,
@@ -897,9 +1178,11 @@ const LISTED = [
     { app: "vserver", name: "Resources", shows: /fuel|disk|Resources/i },
     // Favor still uses the older supervisor in a frame of its own: where frames' storage is kept apart it comes up but
     // not signed in (it has no client plugin to be moved to yet). Said, not failed, in that mode only.
-    // FAVOR ASKS PROFILE, the first time it is opened as an account, whether it may show people's names and pictures:
-    // Profile's own question, which the dock puts on top naming both. (The account has somebody to show: its inviter.)
-    { app: "favor", name: "Favor", shows: /Extend good will/, legacy: true, asks: { owner: "profiles", says: '@profiles ("Profile")', why: "@favor asked for this" } },
+    // FAVOR WOULD SHOW PEOPLE'S NAMES AND PICTURES, which are Profile's to give and need the person's yes. OPENING
+    // FAVOR ASKS NOTHING: the people are there by account name, with a line that offers the names. The person's
+    // press on that line is what brings Profile's own question up, which the dock puts on top naming both. (The
+    // account has somebody to show: its inviter.)
+    { app: "favor", name: "Favor", shows: /Extend good will/, legacy: true, asks: { press: '[data-testid="profiles-show"]', owner: "profiles", says: '@favor wants to act through @profiles ("Profile")', why: "@profiles's own page" } },
 ];
 for (const each of LISTED)
     await step(p, `${each.name}, from the dock: its page comes up in its frame as ${A} and shows its first screen`, async () => {
@@ -923,14 +1206,18 @@ for (const each of LISTED)
         const named = await page.locator("#here b").innerText();
         check(named === each.name, `the bar names it "${named}"`);
         check(!(await page.locator("#note:not([hidden])").isVisible()), "the dock's note is still over it");
-        // WHAT COMES UP ON TOP OF IT, UNASKED: nothing, for an app that is merely opened; but for the one that asks
-        // another app's plugin for something the person must answer, that app's own question, named as its own. It is
-        // left with the bar's "Not now", and is gone. (Looked at for longer than the question took to come.)
+        // WHAT COMES UP ON TOP OF IT, UNASKED: NOTHING, for every app: a question appears when the person does
+        // something that needs it, not when a page opens. (Looked at for longer than a question took to come.)
         const question = page.locator("#ask:not([hidden])");
-        await question.waitFor({ timeout: each.asks ? T : 3000 }).catch(() => undefined);
-        const over = (await question.isVisible()) ? (await page.locator("#ask > header").innerText()).replace(/\s+/g, " ") : "";
-        if (!each.asks) check(!over, `a question came up over it, unasked: ${over}`);
-        else {
+        await question.waitFor({ timeout: 4000 }).catch(() => undefined);
+        const unasked = (await question.isVisible()) ? (await page.locator("#ask > header").innerText()).replace(/\s+/g, " ") : "";
+        check(!unasked, `a question came up over it, unasked: ${unasked}`);
+        // THE PRESS THAT NEEDS ANOTHER APP'S ANSWER: that app's own question comes up, named as its own. It is left
+        // with the bar's "Not now", and is gone.
+        if (each.asks) {
+            await f.locator(each.asks.press).click({ timeout: T });
+            await question.waitFor({ timeout: T });
+            const over = (await page.locator("#ask > header").innerText()).replace(/\s+/g, " ");
             check(over.includes(each.asks.says) && over.includes(each.asks.why), `the question over it: "${over}"`);
             const owner = page.frames().find((x) => x.parentFrame() === page.mainFrame() && new URL(x.url() || "about:blank").host === `${each.asks.owner}.${root}` && new URL(x.url()).pathname === "/approve.html");
             check(owner, `the page on top is not ${each.asks.owner}'s own approval page`);

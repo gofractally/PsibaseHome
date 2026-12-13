@@ -32,9 +32,16 @@ to run here is in `../Supervisor/DOCK-APPS.md`.
   the dock puts THAT app's own approval page on top of the app that asked and
   takes it away when it is decided. The call that asked waits, and is then
   answered.
-- **The dock never asks about an app's action.** It draws a bar over the
-  approval page with the owning app's name and who asked, and nothing inside
-  the page.
+- **The dock never asks about an app's action.** It draws a window around
+  the approval page: a title bar of its own that says who wants to act
+  through whom ("@A wants to act through @B", from the two accounts the dock
+  and the supervisor know) and a close control, and nothing inside the page.
+  The app underneath is dimmed and takes no press and no key; a press on the
+  dimmed part does nothing. The × is always there and closes it undecided.
+  Escape does the same ONLY WHILE THE DOCK'S OWN CHROME HAS THE KEYS (the
+  title bar, where the keys are put when the window comes up): a key pressed
+  inside the owning app's page is that page's, of another site, and the dock
+  cannot hear it.
 - **One bar, and it is the dock's alone.** It shows only what the dock and
   the supervisor know: the network, which app is open, the account (with
   its fuel as a thin line under the name). No app puts a title, a
@@ -128,7 +135,24 @@ Each with the alternative that was not taken.
    A second, different request while one is up is answered
    at once with the owning app's own refusal, as if the person had closed it.
    Alternative: a queue.
-8. **"Not now" on the dock's bar is not a decline.** It tells the supervisor
+   **An app that asks again at once can be blocked.** When a request of app
+   A's page is shown or refused as busy less than 2 seconds (a constant,
+   `ASK_AGAIN_MS`) after A's previous one was put up or ended, the dock's
+   own bar says "Block @A from making requests? You can re-enable it in
+   Settings." with Block and "Not now". A is the app WHOSE PAGE ASKS, never
+   the app whose page would answer. Blocked, A's requests are answered at
+   once as undecided and nothing is shown; what A has up comes down. The
+   block is one of the account's settings (`asks`, read through the one
+   filter at every request, so "Allow again" in Settings holds from the next
+   request with nothing loaded again), and it goes when A leaves the
+   account's list. Dropping it signs nothing: it is dropped on this device
+   at once and rides the next settings write the person causes. An app
+   removed and added again on another device, between two reads of the
+   list on this one, keeps its block here. The owning app still records each request of a blocked
+   app until it runs out (the wallet takes eight waiting requests of one
+   app for one account, then refuses more itself): the dock does not see
+   a request before the owning app has made it.
+8. **Closing the dock's window (its ×, or Escape) is not a decline.** It tells the supervisor
    nothing was decided: the asking app hears the owning app's refusal and may
    ask again; the request stays on record in the owning app until it runs out.
    Declining is the owning app's own button.
@@ -1283,11 +1307,12 @@ it, each with what it needs.
   (Safari, and Firefox), the dock is not entered by itself: the person presses
   Sign in, once. (A press is never taken for the dock's own quiet try:
   Supervisor `sign-in/quiet.ts`.)
-- `ui/e2e/home.mjs` still presses the old column (`#dock [data-open=…]`,
-  the account sheet): its selectors have to be moved to the bar's panels
-  (`#net`, `#panel-net [data-open=…]`, `#me`, `#panel-me`) before it runs
-  again. The walk of the bar itself is `demo/e2e/shell-walk.mjs` in the
-  Forum demo.
+- `ui/e2e/home.mjs` walks the one bar and a new account's welcome
+  (2026-12-13), in Chromium with frames' storage shared. It has not been
+  run since with frames' storage kept apart (the suites' Safari switch).
+  It puts the apps it opens on the store's pre-added list while it runs
+  and sets the list back when it ends. The walk of the bar itself is
+  `demo/e2e/shell-walk.mjs` in the Forum demo.
 - The safe areas (`env(safe-area-inset-*)`) are measured in Chromium with
   a notch and a home indicator emulated, at 375, 393, 430 and 440 wide
   (`demo/e2e/pwa-walk.mjs` step 7), and have not been seen on a device.
@@ -1296,8 +1321,7 @@ it, each with what it needs.
   Chromium, which is told it is the installed app. `demo/README.md`, "By
   hand", is the list for a person.
 - Safari, iOS and Firefox have not been run. `ui/e2e/home.mjs` runs in
-  Chromium, and in Chromium with frames' storage kept apart per top-level
-  page (the suites' Safari switch).
+  Chromium.
 - Bridge and Symbols appear in the list only where their packages are
   installed and their pages allow the dock to frame them.
 
