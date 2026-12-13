@@ -18,12 +18,11 @@ const numberToName = accountName;
 // An AccountNumber is its u64.
 const account = u64;
 
-const instanceText = (id: bigint) => id.toString(16).padStart(16, "0");
-const IntroSend = record("IntroSend", { id: u32, to: account, app: account, kind: u8, data: bytes, instance: optional(u64) });
+const IntroSend = record("IntroSend", { id: u32, to: account, app: account, kind: u8, data: bytes });
 const IntroRequest = record("IntroRequest", { present: optional(list(account)), send: optional(IntroSend) });
-const IntroHello = record("IntroHello", { account, instance: u64 });
+const IntroHello = record("IntroHello", { account });
 const IntroResult = record("IntroResult", { id: u32, status: u8 });
-const IntroDelivery = record("IntroDelivery", { from: account, app: account, kind: u8, data: bytes, instance: u64 });
+const IntroDelivery = record("IntroDelivery", { from: account, app: account, kind: u8, data: bytes });
 const IntroMessage = record("IntroMessage", { hello: optional(IntroHello), result: optional(IntroResult), delivery: optional(IntroDelivery) });
 import { type IntroCodec, type Message, type Request, STATUS } from "./intro-wire";
 
@@ -31,15 +30,15 @@ export const introCodec: IntroCodec = {
     pack: ({ present, send }: Request): Uint8Array =>
         IntroRequest.encodeChecked({
             present: present ? present.map((app) => nameToNumber(app)) : null,
-            send: send ? { id: send.id, to: nameToNumber(send.to), app: nameToNumber(send.app), kind: send.kind, data: send.data, instance: send.instance === undefined ? null : BigInt(`0x${send.instance}`) } : null,
+            send: send ? { id: send.id, to: nameToNumber(send.to), app: nameToNumber(send.app), kind: send.kind, data: send.data } : null,
         }),
     unpack: (data: ArrayBuffer | Uint8Array): Message => {
         const raw = data instanceof Uint8Array ? data : new Uint8Array(data);
         if (!IntroMessage.validate(raw).ok) throw new Error("not a message of the introducer's");
         const { hello, result, delivery } = IntroMessage.decode(raw);
-        if (hello) return { type: "hello", account: numberToName(hello.account), instance: instanceText(hello.instance) };
+        if (hello) return { type: "hello", account: numberToName(hello.account) };
         if (result) return { type: "result", id: result.id, status: STATUS[result.status] ?? "unknown" };
-        if (delivery) return { type: "delivery", from: numberToName(delivery.from), app: numberToName(delivery.app), kind: delivery.kind, data: delivery.data, instance: instanceText(delivery.instance) };
+        if (delivery) return { type: "delivery", from: numberToName(delivery.from), app: numberToName(delivery.app), kind: delivery.kind, data: delivery.data };
         throw new Error("an empty message");
     },
 };

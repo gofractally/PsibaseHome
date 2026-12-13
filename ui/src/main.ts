@@ -50,18 +50,15 @@ import { type Appearance, type Settings, DOCK_APP, account, keepPreferences, ope
 import { type Asked, type Carrier, type PageId, CARRIES, startCarrier } from "./carry";
 import { introLink } from "./intro-link";
 import { isAccount, peerRouter } from "./peer";
-import { schemaCheck } from "./peer-schema";
 // (The one list of what each app is called: read as text, as it is written.)
 import names from "../../../../../rust/psibase_client_plugin/apps.txt?raw";
 
-import { type Desk, type HomeSettings, type Named, HOME_SETTINGS, MEDIA_DEFAULT, mayUseMedia, frameAllow, cleanSettings, settingsKeyOf, closed, isWelcomeRoute, welcomeAsked, welcomeSteps, ICONS_KEY, MAX_ROUTE, STORE_KEY, address, appsOf, deskOf, favouritesOf, fuelPercent, isFavourite, isIcon, readIcons, toggleFavourite, whyNotShown, KEYS_APP, KEYS_NAME, appAt, appMayLeave, keysMayGo, keysPage, parted, partedNote, isApp, isRoute, opened, originOf, parse, read, said, widthClass, mayReachClosed, REACH_DEFAULT, isShown, makeFront } from "./desk";
+import { type Desk, type HomeSettings, type Named, HOME_SETTINGS, MEDIA_DEFAULT, mayUseMedia, frameAllow, cleanSettings, settingsKeyOf, closed, isWelcomeRoute, welcomeAsked, welcomeSteps, ICONS_KEY, MAX_ROUTE, STORE_KEY, address, appsOf, deskOf, favouritesOf, fuelPercent, isFavourite, isIcon, readIcons, toggleFavourite, whyNotShown, KEYS_APP, KEYS_NAME, appAt, appMayLeave, keysMayGo, keysPage, parted, partedNote, isApp, isRoute, opened, originOf, parse, read, said, widthClass, mayReachClosed, REACH_DEFAULT } from "./desk";
 import "./dock.css";
 import type { OpenedWindow } from "./opener";
 import { invitedBy } from "./invited";
 import { type Outside, outsideAddress } from "./outside";
-import { HOST_WAIT_MS, MAX_HOST_ANSWER, devPorts, hostFetchInit, hostRequest, hostUrl, isHostDomain, isOutsideDomain, mayContact, wholeSize, withApproval, withoutApproval } from "./hosts-core";
 // (The dock as an installed app: the worker, the install, no network. All of it is in that file; it is called in `draw`, in the two panels, and once below them.)
-import { brand } from "./brand";
 import { pwa } from "./pwa";
 // (The app store: what the dock makes of its answers. Who asks is below, "the store".)
 import { type DockApp, type StoreCard, DOCK_KEY, STORE_APP, cardOf, cardsOf, categoriesOf, categoryLabel, dockOf, keepDock, keptDock, namedOf, pageOf, searchOf, storePage } from "./store";
@@ -75,11 +72,7 @@ const CANDIDATES: readonly Named[] = appsOf(names);
 type App = DockApp;
 
 const here = { protocol: location.protocol, host: location.host };
-/**
- * The network's PROVEN name, an account name, where it has one (asked of the supervisor once somebody is signed in).
- * What the bar shows first is the name AS PEOPLE READ IT, with the network's logo, where its profile document says
- * them (brand.ts; README, decision 42): the dock's own reading, signed in or not.
- */
+/** The network's name, where it has one (asked of the supervisor once somebody is signed in). */
 let networkName: string | undefined;
 /** The network's host, without the port: what the header shows where the network has no name. */
 const NETWORK = location.hostname.slice(location.hostname.indexOf(".") + 1);
@@ -152,21 +145,6 @@ type Shown = { app: string; frame: HTMLIFrameElement; asked?: Asked };
 const pages = new Map<PageId, Shown>();
 let nextPage = 1;
 const pageOfFrame = (frame: HTMLIFrameElement) => [...pages].find(([, shown]) => shown.frame === frame)?.[0];
-/**
- * SHOWN TO THE PERSON OR NOT (README, decision 40; desk.ts `isShown`). Every frame is kept while the account is
- * signed in and only the one in front is drawn; a page that is not drawn is still told by its browser that it is
- * visible. So the dock tells each page: in its hello, and here whenever that changes (another app in front, the
- * desktop, this tab hidden or shown again, the installed app put away). common-lib's `dock.visible()` is how a page asks.
- */
-const front = makeFront<PageId>();
-const shownNow = (page: Shown) => isShown(page, { active, visible: document.visibilityState === "visible" });
-const tellShown = () => {
-    for (const [id, shown] of front.changes([...pages].map(([id, page]) => [id, shownNow(page)] as const))) {
-        const page = pages.get(id);
-        page?.frame.contentWindow?.postMessage({ dock: 1, type: "shown", shown }, originOf(page.app, here));
-    }
-};
-document.addEventListener("visibilitychange", tellShown);
 const forget = (frame: HTMLIFrameElement | undefined) => {
     const id = frame && pageOfFrame(frame);
     if (id === undefined) return;
@@ -313,21 +291,7 @@ const peer = peerRouter({
         const named = ((await reply.json()) as { data?: { provider?: unknown } }).data?.provider;
         return typeof named === "string" && named && named !== ownProvider() ? named : undefined;
     },
-    // WHAT AN APP MAY SEND IS WHAT ITS PUBLISHED MESSAGE SCHEMA NAMES (peer-schema.ts): the schema is the file
-    // `/message-schema` of the app's own site, read once an app a session.
-    schema: schemaCheck({
-        fetch: async (app) => {
-            const reply = await fetch(`${originOf(app, here)}/message-schema`, { cache: "no-store" });
-            if (reply.status === 404) return null;
-            if (!reply.ok) throw new Error(`${app}: /message-schema: ${reply.status}`);
-            // (A site kept as a page answers an unknown path with its page: that is no schema, and reads as none.)
-            return new Uint8Array(await reply.arrayBuffer());
-        },
-        codec: () => import("./peer-schema-codec").then((m) => m.schemaCodec),
-        now: () => Date.now(),
-        warn: (text) => console.warn(text),
-    }),
-    link: (provider, delivery, opened) => {
+    link: (provider, delivery) => {
         const as = who ?? "";
         return introLink({
             as,
@@ -336,7 +300,6 @@ const peer = peerRouter({
             // (psio, which packs the records, is most of what the introducer weighs: loaded when the dock first connects.)
             codec: () => import("./intro-codec").then((m) => m.introCodec),
             delivery,
-            opened,
             later: (run, ms) => {
                 const timer = window.setTimeout(run, ms);
                 return () => window.clearTimeout(timer);
@@ -523,7 +486,6 @@ const draw = () => {
     drawPanels();
 
     for (const [app, frame] of frames) frame.classList.toggle("on", app === active);
-    tellShown();
     $("desktop").hidden = !!active || !who || apart !== undefined;
     $("tiles").hidden = !!stray;
     $("welcome").hidden = !!who;
@@ -534,7 +496,7 @@ const draw = () => {
     // What is on top of an app belongs to that app's place on the stage: shown only while it is in front.
     $("ask").hidden = !asking || asking.askerApp !== active;
     drawBar();
-    $("bar").hidden = !(wanted && wanted.app === active) && !(hostWanted && hostWanted.app === active);
+    $("bar").hidden = !wanted || wanted.app !== active;
 
     // An app whose page did not come up in its frame: said by the dock, over its place.
     const note = $("note");
@@ -867,6 +829,8 @@ const stepWelcome = () => {
     const step = welcomeStep();
     if (step) return show(step.app, step.path, true);
     endWelcome();
+    // (Where the welcome ends: the invitation to install is there, once. pwa.ts.)
+    pwa.welcomed();
     drawDesktop();
     showDesktop(true);
 };
@@ -997,12 +961,7 @@ const readSoon = () => {
 };
 
 const hereNow = () => `${location.pathname}${location.search}${location.hash}`;
-const networkLabel = () => brand.name ?? networkName ?? NETWORK;
-// (The network's profile was read, or is another: the bar, the landing page and what pwa.ts says are drawn again.)
-brand.onChange(() => {
-    drawDesktop();
-    draw();
-});
+const networkLabel = () => networkName ?? NETWORK;
 
 /** The fuel as a line: under the account's name, under its picture, and across its section of the panel. */
 const fuelLine = () => {
@@ -1016,9 +975,7 @@ const only = <T>(...nodes: (T | undefined | false)[]) => nodes.filter((n): n is 
 const drawTop = () => {
     const net = networkLabel();
     const netButton = $("net");
-    // (The network's own logo where it has one; else a letter, as for an app with no picture.)
-    const logo = brand.logo ? el("img", { class: "mark net icon", id: "net-logo", alt: "", "aria-hidden": "true", src: brand.logo }) : mark(`network ${NETWORK}`, net, "mark net");
-    netButton.replaceChildren(logo, el("b", {}, net), el("span", { class: "caret", "aria-hidden": "true" }, "▾"));
+    netButton.replaceChildren(mark(`network ${NETWORK}`, net, "mark net"), el("b", {}, net), el("span", { class: "caret", "aria-hidden": "true" }, "▾"));
     netButton.setAttribute("aria-label", who ? `${net}: your apps` : net);
     netButton.setAttribute("aria-expanded", String(panel === "net"));
     (netButton as HTMLButtonElement).disabled = !who;
@@ -1123,7 +1080,7 @@ const netPanel = (): (Node | string)[] => {
         .filter((a): a is App => !!a);
     const home = (cls: string, label: Node[]) => el("button", { class: `${cls}${active ? "" : " on"}`, type: "button", "data-do": "desktop", title: "All your apps" }, ...label);
     return [
-        // (In a tab of a browser, on a narrow window: "Improve your experience", the first row. And "Update", only while a new build of the dock is ready. pwa.ts.)
+        // (A new build of the dock is ready: "Update", and only then. pwa.ts.)
         ...pwa.rows("net"),
         el("div", { class: "head" }, el("span", {}, document.body.dataset.width === "narrow" ? `${net} · favourites` : "Favourites"), el("button", { class: "link", type: "button", "data-do": "net-all" }, document.body.dataset.width === "narrow" ? "All apps" : "Edit")),
         // (Wide: a list. The same apps as a grid on a phone, with Home first; one of the two is shown.)
@@ -1216,8 +1173,6 @@ const tellPreferences = () => {
 
 /** The account changed (or nobody is signed in): its settings, and its preferences in front for every page. */
 const takeSettings = () => {
-    // (A question about a host was for the account that is gone: it is answered no.)
-    answerHost(false);
     settings = undefined;
     if (!who) return void keepPreferences(null);
     const as = who;
@@ -1322,16 +1277,15 @@ const mePanel = (): (Node | string)[] => {
     if (view === "settings")
         return [
             el("div", { class: "head" }, el("span", {}, "Settings"), el("button", { class: "link", type: "button", "data-do": "me-main" }, "Back")),
-            // (Installing the network on this device, where it is not, shown as it is done here; "Reload" in the installed app: pwa.ts.)
+            // (Installing the network on this device, where it is not; "Reload" in the installed app: pwa.ts.)
             ...pwa.rows("settings"),
             appearanceRow(),
             el("div", { class: "rule" }),
             el("button", { class: "item", type: "button", "data-do": "net-all" }, el("div", {}, "Favourite apps", el("small", {}, "Which apps the network's button lists first"))),
-            // (The web, the installed app, the desktop app: what each gives and whose word each takes. A document of its own: ways.ts.)
-            el("a", { class: "item", id: "me-ways", href: "/ways.html" }, el("div", {}, `Ways to use ${networkLabel()}`, el("small", {}, "Web, installed, or the desktop app: what each gives"))),
+            // (The web, the installed app, the program: what each gives and whose word each takes. A document of its own: ways.ts.)
+            el("a", { class: "item", id: "me-ways", href: "/ways.html" }, el("div", {}, `Ways to use ${networkLabel()}`, el("small", {}, "Web, installed, or the app: what each gives"))),
             ...reachRows(),
             ...mediaRows(),
-            ...hostRows(),
             el("div", { class: "rule" }),
             el("button", { class: "item", type: "button", "data-do": "forget-places" }, el("div", {}, forgot ? "Forgotten" : "Forget where each app was", el("small", {}, "Each app then opens at its first page"))),
             synced ? el("p", { class: "said", id: "me-kept" }, "Kept in your files, sealed with your passkey: the same wherever you sign in.") : el("p", { class: "said", id: "me-kept" }, "Kept on this device, for ", acct(who), " only."),
@@ -1376,7 +1330,7 @@ const introPanel = (): (Node | string)[] => [
     ),
 ];
 
-/** "MAY REACH ME WHEN CLOSED", for each app that could: the default-on ones in the dock, those the account decided, those whose page asked to be present. */
+/** "MAY REACH ME WHEN CLOSED", for each app that could: those the account decided and those whose page asked to be present (no app is on by default). */
 const reachRows = (): Node[] => {
     const now = settings?.get();
     const named = [...new Set([...REACH_DEFAULT, ...Object.keys(now?.reach ?? {}), ...peer.seen()])].filter(inDock).sort();
@@ -1391,10 +1345,13 @@ const reachRows = (): Node[] => {
     ];
 };
 
-/** "MAY USE THE CAMERA AND MICROPHONE", for each app that could: the default-on ones in the dock and those the account decided. */
+/**
+ * "MAY USE THE CAMERA AND MICROPHONE", for each app that could: those the account decided and those whose page asked
+ * to be present at the introducer (an app that reaches people is the kind that calls). No app is on by default.
+ */
 const mediaRows = (): Node[] => {
     const now = settings?.get();
-    const named = [...new Set([...MEDIA_DEFAULT, ...Object.keys(now?.media ?? {})])].filter(inDock).sort();
+    const named = [...new Set([...MEDIA_DEFAULT, ...Object.keys(now?.media ?? {}), ...peer.seen()])].filter(inDock).sort();
     if (!named.length) return [];
     return [
         el("div", { class: "rule" }),
@@ -1403,22 +1360,6 @@ const mediaRows = (): Node[] => {
             const on = mayUseMedia(now, app);
             return el("button", { class: "item switch-row", type: "button", role: "switch", "aria-checked": String(on), "data-do": "media", "data-app": app }, mark(app, appOf(app)?.name ?? app), el("div", {}, appOf(app)?.name ?? app, el("small", {}, on ? "For calls. Your browser still asks you first" : "Not allowed. Holds from the next time it is opened")), el("span", { class: `switch${on ? " on" : ""}`, "aria-hidden": "true" }));
         }),
-    ];
-};
-
-/** "MAY CONTACT HOSTS OUTSIDE THIS NETWORK": each (app, domain) the person approved, with the way to take it back. Nothing while there is none. */
-const hostRows = (): Node[] => {
-    const approved = Object.entries(settings?.get().hosts ?? {}).sort(([a], [b]) => a.localeCompare(b));
-    if (!approved.length) return [];
-    return [
-        el("div", { class: "rule" }),
-        el("div", { class: "head" }, el("span", {}, "May contact hosts outside this network")),
-        ...approved.flatMap(([app, domains]) =>
-            domains.map((domain) => {
-                const name = appOf(app)?.name ?? app;
-                return el("button", { class: "item switch-row", type: "button", "data-do": "host-remove", "data-app": app, "data-domain": domain, "aria-label": `Stop ${name} contacting ${domain}` }, mark(app, name), el("div", {}, domain, el("small", {}, `${name} keeps files there. They stay there if you remove this`)), el("span", { class: "dim" }, "Remove"));
-            }),
-        ),
     ];
 };
 
@@ -1455,9 +1396,8 @@ document.addEventListener("keydown", (event) => {
 document.addEventListener("click", (event) => {
     const target = event.target as Element;
     const t = target.closest<HTMLElement>("[data-open],[data-do],[data-switch],[data-continue],[data-star],[data-add],[data-cat]");
-    // (A press anywhere else than in what the bar opened closes it. Asked of the path the press came by: a row of
-    // pwa.ts that redraws its panel under the press, "Install <network>" in Settings, is no longer in the page by now.)
-    if (!t) return void (panel && !event.composedPath().some((node) => node instanceof Element && node.classList.contains("panel")) && closePanel());
+    // (A press anywhere else than in what the bar opened closes it.)
+    if (!t) return void (panel && !target.closest(".panel") && closePanel());
     // THE ONE PRESS that enters this device's supervisor as the account (the dock's note, `apart`): a round at the
     // network's sign-in page as that account, at the top, which comes back to this address. For the account the node
     // already names it is the account's own confirmation (its passkey) and no more; nothing here signs anybody in.
@@ -1564,17 +1504,6 @@ document.addEventListener("click", (event) => {
             return drawPanels();
         case "ask-close":
             return endAsking(true);
-        case "host-yes":
-            return answerHost(true);
-        case "host-no":
-            return answerHost(false);
-        case "host-remove": {
-            // THE ACCOUNT TAKES BACK AN APP'S WAY TO A HOST: from the next request on, the dock makes none.
-            const { app, domain } = t.dataset;
-            if (!who || !settings || !app || !isApp(app) || !isHostDomain(domain)) return;
-            settings.set({ hosts: withoutApproval(settings.get().hosts, app, domain) });
-            return drawPanels();
-        }
         case "outside-open":
             return openOutside();
         case "outside-no":
@@ -1619,27 +1548,21 @@ window.addEventListener("message", (event: MessageEvent) => {
                 // (Said after the wait ran out, by a slow page: it is there after all.)
                 page.frame.hidden = false;
             }
-            const shown = shownNow(page);
-            front.greeted(page.id, shown);
-            page.frame.contentWindow?.postMessage({ dock: 1, type: "hello", account: who, supervisor: true, carries: CARRIES, preferences: preferences.current, scheme: preferences.scheme, shown }, originOf(app, here));
+            page.frame.contentWindow?.postMessage({ dock: 1, type: "hello", account: who, supervisor: true, carries: CARRIES, preferences: preferences.current, scheme: preferences.scheme }, originOf(app, here));
             drawAsking();
         }
         return;
     }
     switch (m.type) {
-        case "hello": {
+        case "hello":
             greeted.set(app, Date.now());
             delete page.frame.dataset.waiting;
             // (Said after the wait ran out, by a slow page: the page is there after all.)
             if (silent.delete(app) && app === active) draw();
             // (THE LOOK: the account's preferences, which every page under the bar takes from this word; `scheme` is
             // what they come to here, for a page built against the library from before them.)
-            // (SHOWN OR NOT: a page loaded in the back, or under a hidden tab, starts knowing it; `tellShown` says every change.)
-            const shown = shownNow(page);
-            front.greeted(page.id, shown);
-            tell(app, { type: "hello", account: who, supervisor: !!carry, carries: CARRIES, preferences: preferences.current, scheme: preferences.scheme, shown });
+            tell(app, { type: "hello", account: who, supervisor: !!carry, carries: CARRIES, preferences: preferences.current, scheme: preferences.scheme });
             return void keyboardTo(app);
-        }
         case "height":
             // KEPT, AND NOT USED TO SIZE THE FRAME. The mock made each frame as tall as its page, so that the
             // tab has one scroll bar. Tried with the real apps, that breaks what they place against the window:
@@ -1708,9 +1631,6 @@ window.addEventListener("message", (event: MessageEvent) => {
             if (m.want === "go") return void (app === KEYS_APP && keysMayGo(m.href, here) && location.assign(m.href));
             if (m.want === "sign-out") return openPanel("me");
             return;
-        case "host":
-            // A host outside the network: see "a host outside the network".
-            return askHost(app, m as HostAsked);
         case "window":
             // A page of another network, asked for by the app in front: see "another network".
             if (app === active) wantOutside(app, m as { id?: unknown; href?: unknown });
@@ -1903,14 +1823,6 @@ const drawBar = () => {
             el("button", { class: "press", "data-do": "outside-open" }, "Open"),
             el("button", { class: "press quiet", "data-do": "outside-no" }, "Not now"),
         );
-    } else if (hostWanted) {
-        const name = appOf(hostWanted.app)?.name ?? hostWanted.app;
-        bar.replaceChildren(
-            el("span", { class: "grow" }, `Let `, el("b", {}, name), ` keep and read your files at `, el("b", {}, hostWanted.domain), `? It is a host outside ${networkLabel()}.`),
-            el("button", { class: "info", type: "button", "aria-label": "What this means", "data-tip": `Home will pass what ${name} asks to that host and to nowhere else. The host sees your network address. You can take this back in Settings.` }),
-            el("button", { class: "press", "data-do": "host-yes" }, "Allow"),
-            el("button", { class: "press quiet", "data-do": "host-no" }, "Don't allow"),
-        );
     } else bar.replaceChildren();
     // WHILE THAT WINDOW IS OPEN, the dock says so IN ITS OWN HEADER, for as long as the window lives, whichever app
     // is in front: never over an app's page (for the bridge the window stays open the whole visit).
@@ -1925,101 +1837,10 @@ const drawBar = () => {
     else open.replaceChildren();
 };
 
-// ---- A HOST OUTSIDE THE NETWORK (hosts-core.ts has the rule; the owner's ruling of 2026-12-12)
-//
-//   1. AN APP ASKS (`dock.hosts.allow(domain, { ask: true })`), and only the
-//      app in front is heard; THE DOCK ASKS THE PERSON, in its own bar,
-//      naming the app and the domain. Only their press on Allow writes
-//      (app, domain) into the account's settings. One question at a time.
-//   2. AFTER THAT THE DOCK MAKES THE APP'S REQUESTS to that domain, each
-//      checked again against the settings as they are then: to
-//      `https://x-files.<domain>` only, GET or POST, a path of the host's
-//      own, no cookie, no redirect followed, bodies bounded. The answer
-//      goes to the app that asked and to no other. The dock reads none of
-//      it and keeps none of it.
-//   3. TAKEN BACK IN SETTINGS, where every approval is listed.
-// A domain of this network is never asked about here: an app reaches those
-// itself.
-
-type HostAsked = { id?: unknown; op?: unknown; domain?: unknown; ask?: unknown; method?: unknown; path?: unknown; token?: unknown; json?: unknown; body?: unknown; range?: unknown };
-/** What an app asked and the person has not answered yet. */
-let hostWanted: { app: string; id: number; domain: string } | undefined;
-/** How many requests the dock is making now, app by app, and the most it makes at once for one. */
-const hostBusy = new Map<string, number>();
-const MAX_HOST_AT_ONCE = 8;
-/** On a development network only (`hostUrl`): the ports the developer wrote for outside domains, on this device. */
-const HOST_PORTS_KEY = "home.dev.host-ports";
-
-const answerHost = (yes: boolean) => {
-    const want = hostWanted;
-    if (!want) return;
-    hostWanted = undefined;
-    // (Written before the app is told: its next request finds it.)
-    const said = yes && !!who && !!settings;
-    if (said) settings!.set({ hosts: withApproval(settings!.get().hosts, want.app, want.domain) });
-    tell(want.app, { type: "host-allowed", id: want.id, allowed: said });
-    draw();
-};
-
-const askHost = (app: string, m: HostAsked) => {
-    if (typeof m.id !== "number") return;
-    const id = m.id;
-    const refuse = (reason: "not-approved" | "refused" | "failed", why: string) => tell(app, { type: "host-refused", id, reason, why });
-    if (!who || !settings) return refuse("refused", "nobody is signed in");
-    const name = appOf(app)?.name ?? app;
-    if (m.op === "allow") {
-        if (!isOutsideDomain(m.domain, here)) return refuse("refused", "not a domain outside this network");
-        if (mayContact(settings.get().hosts, app, m.domain)) return tell(app, { type: "host-allowed", id, allowed: true });
-        // Asked of the person only for the app they are looking at, and one question at a time.
-        if (m.ask !== true || app !== active || hostWanted || wanted) return tell(app, { type: "host-allowed", id, allowed: false });
-        hostWanted = { app, id, domain: m.domain };
-        return draw();
-    }
-    if (m.op !== "fetch") return refuse("refused", "not something the dock does");
-    const request = hostRequest(m, here);
-    if (typeof request === "string") return refuse("refused", request);
-    // THE ACCOUNT'S WORD, AS IT IS NOW: for this app and this domain, by name.
-    if (!mayContact(settings.get().hosts, app, request.domain)) return refuse("not-approved", `${name} may not contact ${request.domain}`);
-    const busy = hostBusy.get(app) ?? 0;
-    if (busy >= MAX_HOST_AT_ONCE) return refuse("refused", "too many requests at once");
-    hostBusy.set(app, busy + 1);
-    const stop = new AbortController();
-    const timer = setTimeout(() => stop.abort(), HOST_WAIT_MS);
-    void (async () => {
-        try {
-            const answer = await fetch(hostUrl(request, here, devPorts(localStorage.getItem(HOST_PORTS_KEY))), hostFetchInit(request, stop.signal));
-            // Read to the bound and no further: a host cannot fill the dock's memory.
-            const parts: Uint8Array[] = [];
-            let size = 0;
-            const reader = answer.body?.getReader();
-            for (let next = await reader?.read(); next && !next.done; next = await reader!.read()) {
-                size += next.value.byteLength;
-                if (size > MAX_HOST_ANSWER) {
-                    stop.abort();
-                    return refuse("failed", "the host's answer is larger than one block");
-                }
-                parts.push(next.value);
-            }
-            const body = new Uint8Array(size);
-            let at = 0;
-            for (const part of parts) {
-                body.set(part, at);
-                at += part.byteLength;
-            }
-            tell(app, { type: "host-answer", id, status: answer.status, state: answer.headers.get("X-Files-State") ?? "", body: body.buffer, ...(request.range ? { size: wholeSize(answer.headers.get("Content-Range")) } : {}) });
-        } catch {
-            refuse("failed", `no answer from ${request.domain}`);
-        } finally {
-            clearTimeout(timer);
-            hostBusy.set(app, (hostBusy.get(app) ?? 1) - 1);
-        }
-    })();
-};
-
 const wantOutside = (app: string, m: { id?: unknown; href?: unknown }) => {
     if (typeof m.id !== "number") return;
     const to = outsideAddress(m.href, here);
-    if (!to || wanted || outside || hostWanted) return void tell(app, { type: "window-refused", id: m.id, why: to ? "another window is open" : "not an address of another network" });
+    if (!to || wanted || outside) return void tell(app, { type: "window-refused", id: m.id, why: to ? "another window is open" : "not an address of another network" });
     wanted = { app, id: m.id, href: to.href, origin: to.origin };
     draw();
 };
@@ -2292,15 +2113,6 @@ const onDevice = (user: string) => {
     get routes() {
         return { ...desk.routes };
     },
-    /**
-     * A message envelope packed by the dock's own records (peer-schema-codec.ts), as an array of bytes: for a walk,
-     * which has no psio of its own. (It gives nobody anything: a page packs its own envelopes, and what the dock
-     * passes is decided by the app's published schema, not by who packed.)
-     */
-    envelope: (app: string, type: string, more: { version?: number; sealed?: boolean; text?: string; id?: number } = {}) =>
-        import("./peer-schema-codec").then((m) =>
-            Array.from(m.MessageEnvelope.encodeChecked({ app, type, version: more.version ?? 1, sealed: more.sealed ?? false, body: new TextEncoder().encode(more.text ?? ""), id: more.id === undefined ? null : BigInt(more.id) })),
-        ),
     get frames() {
         return [...frames.keys()];
     },
