@@ -38,6 +38,13 @@
 //   node arrive.mjs <port> [app that is listed and not pre-added] [another such app] [a third]
 //                                    (default: exchange favor contacts; and `tokens` listed, not pre-added, for the row)
 //
+// THE CHAIN IT NEEDS IS NOT WHAT demo-chain.sh BOOTS (that chain's store lists no app, and pre-adds the wallet and
+// Contacts; this walk then breaks at "the store's page of contacts is in front…"). It needs:
+//   - each app named above LISTED in the store, the listing written by the app's own account, which needs fuel:
+//     psibase files upload packages/user/AppStore/listings/<app> -S <app> --to /listing, then `files list` the same;
+//   - the store's pre-added list set to symbol, invite, vserver, appstore (appstore.setPreAdded, as `appstore`):
+//     none of the apps named above, and not tokens.
+//
 // Environment as for front.mjs: PSIBASE_HOST, PSIBASE_SCHEME, PLAYWRIGHT_CORE, CHROME, SHOTS. The chain must have
 // sign-up open (the development provider) and the App Store with the apps listed and NOT pre-added. Headless
 // Chromium only. It changes nothing of the chain but the two accounts it makes and the apps they add and remove.
@@ -412,7 +419,7 @@ try {
         hold(!!up && approvals(control).length === 1, `control: for ${control}, which IS installed, the dock puts its approval page on top (the walk's stand-in reaches the dock's rule)`, { asking: (await dock()).asking, frames: approvals(control).map((f) => f.url()) });
         {
             const over = { app: await page.locator("#ask-app").innerText().catch(() => ""), why: await page.locator("#ask-why").innerText().catch(() => "") };
-            hold(over.app.startsWith(`@${control}`) && over.why.startsWith(`@${APP}`) && over.why.includes("asked for this") && over.why.includes(`@${control} needs your answer`), "control: the dock's words over it name the owning app and the asking app by their accounts, first", over);
+            hold(over.app.startsWith(`@${APP}`) && over.app.includes(` wants to act through @${control}`) && over.why.includes(`@${control}'s own page`), "control: the window's title bar names the asking app and the owning app by their accounts, first", over);
             // (The page under them does not exist for this app: the dock says that too, by the accounts.)
             const none = await until(async () => ((await visible(page.locator("#ask-body .waiting"))) ? (await page.locator("#ask-body .waiting").innerText()).replace(/\s+/g, " ") : undefined), 9000);
             if (none) hold(none.includes(`@${control} could not show its question here`) && none.includes(`Back to @${APP}`), "control: no approval page came up for it, said by the accounts", none);

@@ -11,8 +11,6 @@
 // is in the middle of. An account never sees another's.
 
 /** An account's name, and so a label of a host name: nothing else is made into an address. */
-import { type Approved, cleanApproved } from "./hosts-core";
-
 const ACCOUNT = /^[a-z][a-z0-9-]{0,17}$/;
 export const isApp = (name: unknown): name is string => typeof name === "string" && ACCOUNT.test(name) && !name.endsWith("-");
 
@@ -348,12 +346,28 @@ export interface HomeSettings {
      */
     media?: Record<string, boolean>;
     /**
-     * "ASKED AND NOT ALLOWED", app by app: the domains the person pressed "Don't allow" for (hosts-core.ts). The dock
-     * does not ask about such a domain again for that app until the person takes the refusal back in Settings.
-     * (What the person ALLOWED is not here: it is a line of the supervisor's list, on this device.)
+     * "MAY ASK FOR APPROVALS", app by app, where the account said so: `false` for an app whose requests for another
+     * app's approval page the person BLOCKED from the dock's bar (arrive.ts `askRuling`). The app is the one whose
+     * page asks, not the one whose page would answer. An app that is not named may ask. Only blocked apps are kept
+     * here: "Allow again" takes the app's entry out, and so does the app leaving the account's list (`asksKept`).
      */
-    hostsRefused?: Approved;
+    asks?: Record<string, boolean>;
 }
+/** Whether `app`'s page may bring up another app's approval page: the account's word; an app that is not named may. */
+export const mayAsk = (settings: Pick<HomeSettings, "asks"> | undefined, app: string): boolean => settings?.asks?.[app] ?? true;
+/** The setting with `app` blocked. */
+export const asksBlocking = (asks: Record<string, boolean> | undefined, app: string): Record<string, boolean> => ({ ...asks, [app]: false });
+/** The setting with `app` allowed again: its entry is gone. */
+export const asksAllowing = (asks: Record<string, boolean> | undefined, app: string): Record<string, boolean> => Object.fromEntries(Object.entries(asks ?? {}).filter(([name]) => name !== app));
+/**
+ * THE SETTING WITHOUT THE APPS THAT LEFT THE ACCOUNT'S LIST: a block does not outlive the app's removal, so an app
+ * the person adds again starts as any app does. Undefined: every named app is still one of the account's (nothing to write).
+ */
+export const asksKept = (asks: Record<string, boolean> | undefined, inList: (app: string) => boolean): Record<string, boolean> | undefined => {
+    const all = Object.entries(asks ?? {});
+    const kept = all.filter(([app]) => inList(app));
+    return kept.length === all.length ? undefined : Object.fromEntries(kept);
+};
 /**
  * The apps whose frame may ask for the camera and microphone until the account says otherwise: NONE. An app is a
  * name on the chain, and no name is trusted with them unasked: the person gives it, app by app, in the dock's
@@ -388,7 +402,7 @@ export const cleanSettings = (values: Record<string, unknown>): Partial<HomeSett
     ...(Array.isArray(values.favourites) ? { favourites: [...new Set(values.favourites.filter(isApp))].slice(0, MAX_FAVS) } : {}),
     ...(cleanReach(values.reach) ? { reach: cleanReach(values.reach) } : {}),
     ...(cleanReach(values.media) ? { media: cleanReach(values.media) } : {}),
-    ...(cleanApproved(values.hostsRefused, isApp) ? { hostsRefused: cleanApproved(values.hostsRefused, isApp) } : {}),
+    ...(cleanReach(values.asks) ? { asks: cleanReach(values.asks) } : {}),
 });
 
 /**
@@ -451,43 +465,4 @@ export const keysMayGo = (href: unknown, where: { protocol: string; host: string
     if (to.origin === originOf(KEYS_APP, where)) return to.pathname === "/sign-in.html";
     if (to.origin === originOf("vault", where)) return to.pathname === "/passkey.html";
     return to.origin === originOf("home", where);
-};
-
-/**
- * WHICH FRAMES ARE SHOWN TO THE PERSON, AND TELLING EACH PAGE SO (README, decision 40). The dock keeps the frame of
- * every app the account opened and draws one: the others are `display: none`, where a browser still tells the page
- * that its document is visible and runs its timers at full rate. Only the dock knows which is in front, so it says:
- * `shown` in its hello to a page, and a `shown` message when that changes.
- *
- * A PAGE IS SHOWN when the dock's own tab is (`visible`: the top document's `visibilityState`; false while the tab
- * is hidden or the installed app is put away) AND its place on the stage is the one in front: an app's page when
- * that app is `active`; an app's approval page, which is put on top of the app that asked, when THAT app is.
- */
-export const isShown = (page: { app: string; asked?: { askerApp: string } }, at: { active: string | undefined; visible: boolean }): boolean =>
-    at.visible && (page.asked ? page.asked.askerApp : page.app) === at.active;
-
-/**
- * What each page was last told, and so who is told what now: a page hears only a CHANGE (its hello said how it
- * started: `greeted`). `pages`: every frame the dock holds, with whether it is shown now. Returns the pages to tell,
- * each with its new word; a page that has not said hello is told nothing (its hello will say), and one that is gone
- * is forgotten.
- */
-export const makeFront = <Id>() => {
-    const told = new Map<Id, boolean>();
-    return {
-        /** The page said hello and was answered with `shown`. */
-        greeted: (id: Id, shown: boolean) => void told.set(id, shown),
-        changes: (pages: Iterable<readonly [Id, boolean]>): [Id, boolean][] => {
-            const out: [Id, boolean][] = [];
-            const here = new Set<Id>();
-            for (const [id, shown] of pages) {
-                here.add(id);
-                if (!told.has(id) || told.get(id) === shown) continue;
-                told.set(id, shown);
-                out.push([id, shown]);
-            }
-            for (const id of [...told.keys()]) if (!here.has(id)) told.delete(id);
-            return out;
-        },
-    };
 };
