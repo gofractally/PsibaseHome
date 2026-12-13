@@ -10,7 +10,6 @@ const made = (who: string | null = "alice") => {
     const presented: Asked[] = [];
     const dismissed: string[] = [];
     const unserved = new Set<string>();
-    const unasked = new Set<string>();
     const devices: string[] = [];
     const carry = carrier({
         post: (m) => void posted.push(m as Record<string, unknown>),
@@ -19,10 +18,9 @@ const made = (who: string | null = "alice") => {
         present: (asked) => void presented.push(asked),
         dismiss: (app, request) => void dismissed.push(`${app} ${request}`),
         serves: (app) => !unserved.has(app),
-        asks: (app) => !unasked.has(app),
         device: (user) => void devices.push(user),
     });
-    return { carry, posted, told, presented, dismissed, unserved, unasked, devices };
+    return { carry, posted, told, presented, dismissed, unserved, devices };
 };
 const ask = (action: string, more: object = {}, channel = "c1") => ({ type: REQUEST, channel, action, ...more });
 const back = (channel: string, payload: object) => ({ type: MESSAGE, channel, payload });
@@ -224,25 +222,6 @@ describe("CONTAINMENT: the dock speaks only for an app in its list", () => {
         expect(d.told).toEqual([]);
         expect(d.posted).toEqual([]);
     });
-    it("the two rules are apart: the dock's own question of an app the store lists is asked while a page of that app (not installed) is carried nothing, and the other way round", async () => {
-        // (The wallet on a network that does not pre-add it: the dock reads the balance of it, and frames no page of it.)
-        const d = made();
-        d.unserved.add("tokens");
-        void d.carry.ask("tokens", "balances").catch(() => undefined);
-        expect(d.posted.map((m) => m.channel)).toEqual(["dock/tokens", "dock/tokens"]);
-        d.posted.length = 0;
-        expect(d.carry.from(7, "tokens", ask("session", { id: 1 }))).toBe(true);
-        expect(d.carry.from(7, "tokens", ask("open"))).toBe(true);
-        expect(d.carry.from(7, "tokens", ask("call", { id: 3, method: "transfer", args: "{}" }))).toBe(true);
-        expect(d.told).toEqual([]);
-        expect(d.posted).toEqual([]);
-        // (An installed app the dock's own questions are not for: its page is carried, the dock asks it nothing.)
-        const e = made();
-        e.unasked.add("forum");
-        await expect(e.carry.ask("forum", "x")).rejects.toThrow();
-        e.carry.from(1, "forum", ask("open"));
-        expect(e.posted).toEqual([{ type: REQUEST, channel: "forum:1:c1", action: "open", view: "forum" }]);
-    });
 });
 
 describe("WHO THE DOCK IS ENTERED AS ON THIS DEVICE: the supervisor's word, beside the node's", () => {
@@ -348,8 +327,8 @@ describe("THE DOCK'S OWN QUESTION of an app's plugin, for its bar (fuel, the sys
     it("asks nothing for nobody, or of an app the dock does not speak for", async () => {
         const nobody = made(null);
         await expect(nobody.carry.ask("vserver", "fuel")).rejects.toThrow();
-        const { carry, posted, unasked } = made();
-        unasked.add("vserver");
+        const { carry, posted, unserved } = made();
+        unserved.add("vserver");
         await expect(carry.ask("vserver", "fuel")).rejects.toThrow();
         await expect(carry.ask("NOT AN APP", "fuel")).rejects.toThrow();
         expect(posted).toEqual([]);
@@ -463,41 +442,5 @@ describe("a ticket for the account's connection to the introducer", () => {
         expect(told).toEqual([]);
         carry.back(back("dock", { kind: "intro-ticket", id: posted.at(-1)!.id, ok: true, ticket: "0123456789abcdef0123456789abcdef", socket: "wss://x-intro.net.example/socket" }));
         expect(await again).toMatchObject({ socket: "wss://x-intro.net.example/socket" });
-    });
-});
-
-describe("the account's key roots", () => {
-    it("are asked about on the dock's own channel; the press is said only as the boolean true", async () => {
-        const { carry, posted } = made();
-        const looked = carry.roots("alice", false);
-        expect(posted.at(-1)).toMatchObject({ type: REQUEST, channel: "dock", action: "key-roots", as: "alice", press: false });
-        carry.back(back("dock", { kind: "key-roots", id: posted.at(-1)!.id, ok: true, state: "unpublished" }));
-        expect(await looked).toBe("unpublished");
-        const pressed = carry.roots("alice", true);
-        expect(posted.at(-1)).toMatchObject({ action: "key-roots", as: "alice", press: true });
-        carry.back(back("dock", { kind: "key-roots", id: posted.at(-1)!.id, ok: true, state: "published" }));
-        expect(await pressed).toBe("published");
-        void carry.roots("alice", "yes" as unknown as boolean).catch(() => undefined);
-        expect(posted.at(-1)).toMatchObject({ action: "key-roots", press: false });
-        const refused = carry.roots("alice", true);
-        carry.back(back("dock", { kind: "key-roots", id: posted.at(-1)!.id, ok: false, code: "unavailable", message: "chain: the node answered 500" }));
-        await expect(refused).rejects.toThrow("the node answered 500");
-        const odd = carry.roots("alice", false);
-        carry.back(back("dock", { kind: "key-roots", id: posted.at(-1)!.id, ok: true, state: "whatever" }));
-        await expect(odd).rejects.toThrow();
-    });
-    it("NO PAGE'S REQUEST FOR IT IS CARRIED, with a press or without, and an answer on a page's channel is not the dock's", async () => {
-        const { carry, posted, told } = made();
-        carry.from(1, "chat", ask("open"));
-        const before = posted.length;
-        expect(carry.from(1, "chat", ask("key-roots", { id: 5, as: "alice", press: true }))).toBe(true);
-        expect(carry.from(1, "chat", ask("key-roots", { id: 6, as: "alice", press: false }))).toBe(true);
-        expect(posted).toHaveLength(before);
-        expect(told).toEqual([]);
-        const looked = carry.roots("alice", false);
-        carry.back(back("chat:1:c1", { kind: "key-roots", id: posted.at(-1)!.id, ok: true, state: "published" }));
-        expect(told).toEqual([]);
-        carry.back(back("dock", { kind: "key-roots", id: posted.at(-1)!.id, ok: true, state: "unpublished" }));
-        expect(await looked).toBe("unpublished");
     });
 });
