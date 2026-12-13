@@ -48,7 +48,7 @@
 import { type Appearance, type Settings, DOCK_APP, account, keepPreferences, openSettings, preferences } from "@psibase/common-lib/account";
 
 import { type Carried, askedOnce, askingWords, atListing, carriedWords, holdsPresses, keptPlace, mayFrame, mayGoOn, mayPutOnTop, outsideWords, refusedForNotInstalled, refusedWords, signInFirst, waitsForStore } from "./arrive";
-import { type Asked, type Carrier, type PageId, type RootsState, CARRIES, startCarrier } from "./carry";
+import { ACCOUNT_ROW, type Asked, type Carrier, type KeyRow, type PageId, type RootsState, CARRIES, startCarrier } from "./carry";
 import { introLink } from "./intro-link";
 import { isAccount, peerRouter } from "./peer";
 // (The one list of what each app is called: read as text, as it is written.)
@@ -1104,6 +1104,178 @@ const keysRow = (): Node[] => {
         ),
     ];
 };
+/**
+ * THE ACCOUNT'S PUBLISHED KEYS, ONE AN APP (packages/user/KeyRoots/APP-KEYS-DESIGN.md): what others seal to for the
+ * account in that app. An app's key is published with something the person does in the app; HERE THE PERSON SEES
+ * THEM AND CAN REMOVE ONE, by a press of their own and nothing else (one transaction of the account's). `rows`:
+ * as the supervisor's frame said when the panel was opened (undefined: not said, or no directory). `rowBusy`: the
+ * app whose row is being removed; `rowSaid`: why a removal did not happen.
+ */
+let rows: KeyRow[] | undefined;
+/** How long after the account is known the dock looks for a key that is not this device's. */
+const KEY_NOTICE_AFTER_MS = 4000;
+let rowBusy = "";
+/** (The account's own row has no app's name: whether a row is being removed is said apart.) */
+let rowBusyOn = false;
+let rowSaid = "";
+const readKeyRows = () => {
+    const as = who;
+    if (!as || !carry || apart !== undefined || rowBusyOn) return;
+    void carry.keyRows(as, undefined, false).then(
+        (said) => {
+            if (who !== as || rowBusyOn) return;
+            rows = said;
+            // (The top bar says it too: ./dock notice, `drawTop`.)
+            drawTop();
+            drawPanels();
+        },
+        // (Not said: the panel shows no rows. Why, for whoever looks at the console.)
+        (why: unknown) => console.debug(`dock: the account's published keys were not said: ${String((why as Error)?.message ?? why)}`),
+    );
+};
+/** THE PERSON'S PRESS on "Remove" of `app`'s row. `pressed`: the browser's word that a person made the press (`isTrusted`); anything else sends nothing. */
+const removeKeyRow = (app: string, pressed: boolean) => {
+    const as = who;
+    if (pressed !== true || !as || !carry || apart !== undefined || rowBusyOn || !rows?.some((row) => row.app === app)) return;
+    // (A removed app's press is "Publish again": the hold is lifted on this device, and nothing is sent.)
+    const again = rows.some((row) => row.app === app && row.kind === 0);
+    rowBusy = app;
+    rowBusyOn = true;
+    rowSaid = "";
+    drawPanels();
+    void carry
+        .keyRows(as, app, true)
+        .then(
+            (said) => {
+                if (who !== as) return;
+                rows = said;
+            },
+            (e: unknown) => {
+                if (who !== as) return;
+                rowSaid = `${again ? "Not changed" : "Not removed"}: ${e instanceof Error ? e.message : String(e)}`.slice(0, 200);
+            },
+        )
+        .finally(() => {
+            if (who !== as) return;
+            rowBusy = "";
+            rowBusyOn = false;
+            drawTop();
+            drawPanels();
+        });
+};
+/**
+ * WHAT THE PERSON IS TOLD OF A ROW THAT HOLDS ANOTHER PASSKEY'S KEY (`app` "": the account's own row), in the dock's
+ * own words: what it means here, what the press does, what it costs, and what it does to their other devices.
+ */
+const otherSentence = (app: string): string =>
+    app === ACCOUNT_ROW
+        ? "The key published for your account was not made by the passkey on this device, so what people seal to you with it cannot be opened here. It may come from another passkey of yours. Press to remove it (one transaction of your account's, paid from your fuel): this device's key is then published with the next thing you do on this network. Devices that use the other passkey will then be the ones that cannot open what is new."
+        : `The key published for you in ${app} was not made by the passkey on this device, so what people seal to you in ${app} cannot be opened here. It may come from another passkey of yours. Press to remove it (one transaction of your account's, paid from your fuel): ${app} then publishes this device's key with the next thing you do there. Devices that use the other passkey will then be the ones that cannot open what is new.`;
+/** THE DOCK'S NOTICE: the rows that hold another passkey's key, as they were last read (none: nothing is said). */
+const otherRows = (): KeyRow[] => (who && rows ? rows.filter((row) => row.other) : []);
+/**
+ * OTHER PEOPLE'S KEYS THAT CHANGED since this device last wrote to them (the directory's plugin keeps what it used:
+ * `key_of`). Until the person says so here, NOTHING IS SEALED TO THE NEW KEY OR THE OLD ONE: an app that asks for
+ * the key is told it changed. The press is the person's own; not pressing is "do not use it".
+ */
+type ChangedKey = { account: string; app: string; was: string; now: string };
+const KEY_ROOTS_APP = "key-roots";
+const FINGERPRINT = /^[0-9a-f]{4}(?: [0-9a-f]{4}){3}$/;
+let changedKeys: ChangedKey[] = [];
+let changedBusy = "";
+const changedId = (key: ChangedKey) => `${key.account} ${key.app}`;
+const changedOf = (answer: unknown): ChangedKey[] =>
+    Array.isArray(answer)
+        ? (answer as ChangedKey[])
+              .filter((k) => typeof k?.account === "string" && /^[a-z][a-z0-9-]{0,17}$/.test(k.account) && typeof k.app === "string" && (k.app === "" || /^[a-z][a-z0-9-]{0,17}$/.test(k.app)) && FINGERPRINT.test(String(k.was)) && FINGERPRINT.test(String(k.now)))
+              .slice(0, 128)
+              .map((k) => ({ account: k.account, app: k.app, was: k.was, now: k.now }))
+        : [];
+const readChangedKeys = () => {
+    const as = who;
+    if (!as || !carry || apart !== undefined || changedBusy) return;
+    void carry.ask(KEY_ROOTS_APP, "changed_keys").then(
+        (answer) => {
+            if (who !== as || changedBusy) return;
+            changedKeys = changedOf(answer);
+            drawPanels();
+        },
+        () => undefined,
+    );
+};
+/** THE PERSON'S PRESS on "Use the new key" of one of them (`pressed`: the browser's word that a person made it). */
+const adoptChangedKey = (id: string, pressed: boolean) => {
+    const as = who;
+    const key = changedKeys.find((k) => changedId(k) === id);
+    if (pressed !== true || !as || !carry || apart !== undefined || changedBusy || !key) return;
+    changedBusy = id;
+    drawPanels();
+    void carry
+        .ask(KEY_ROOTS_APP, "adopt_key", { account: key.account, app: key.app, now: key.now })
+        .then(
+            () => undefined,
+            () => undefined,
+        )
+        .finally(() => {
+            if (who !== as) return;
+            changedBusy = "";
+            // (Whatever was answered: what the directory says now is what is listed.)
+            readChangedKeys();
+            drawPanels();
+        });
+};
+const changedKeysList = (): Node[] => {
+    if (!changedKeys.length) return [];
+    return [
+        el("div", { class: "head", id: "me-changed-keys" }, el("span", {}, "Keys that changed")),
+        ...changedKeys.map((key) => {
+            const whose = key.app ? `${key.account}'s key in ${key.app}` : `${key.account}'s key`;
+            return el(
+                "button",
+                { class: "item", type: "button", "data-changed-key": changedId(key), ...(changedBusy === changedId(key) ? { disabled: "" } : {}) },
+                el(
+                    "div",
+                    {},
+                    `${whose} has changed — Use the new key`,
+                    el(
+                        "small",
+                        {},
+                        `${whose} has changed since you last wrote to them. This happens when they start again with another passkey; it also happens when someone else controls their account. Until you choose, nothing is sent to them privately from this device. Before: ${key.was}. Now: ${key.now}. Press only if you are sure it is theirs (ask them, by another way, to read you the second line).`,
+                    ),
+                ),
+            );
+        }),
+    ];
+};
+/** The rows: a head, then an app a row with its "Remove". Nothing where the account has published no key. */
+const keyRowsList = (): Node[] => {
+    if (!rows?.length) return [];
+    return [
+        el("div", { class: "head", id: "me-key-rows" }, el("span", {}, "Published keys")),
+        ...rows.map((row) =>
+            rowBusyOn && row.app === rowBusy
+                ? el("div", { class: "item", "data-key-row": row.app, "data-key-state": row.kind === 0 ? "releasing" : "removing" }, el("div", {}, row.app || "Your account's key", el("small", {}, row.kind === 0 ? "One moment…" : "Removing… One transaction of your account's, paid from your fuel.")))
+                : row.other
+                  ? el(
+                        "button",
+                        { class: "item", type: "button", "data-key-row": row.app, "data-remove-key": row.app, "data-key-state": "other" },
+                        el("div", {}, `${row.app || "Your account's key"}: not this device's key — Remove`, el("small", {}, otherSentence(row.app))),
+                    )
+                : row.kind === 0
+                  ? el(
+                        "button",
+                        { class: "item", type: "button", "data-key-row": row.app, "data-remove-key": row.app, "data-key-state": "removed" },
+                        el("div", {}, `${row.app}: Removed — Publish again`, el("small", {}, `You removed your key in ${row.app}, and ${row.app} is not let publish it again from this device. Press to allow it: the key then goes with the next thing you do in ${row.app}, and nothing is sent now. (Another device of yours may still publish it.)`)),
+                    )
+                  : el(
+                      "button",
+                      { class: "item", type: "button", "data-key-row": row.app, "data-remove-key": row.app, "data-key-state": "published" },
+                      el("div", {}, row.app, el("small", {}, `Others seal messages to you in ${row.app} with this key. Press to remove it: until ${row.app} publishes it again, people who have not written to you there before reach you by your first-contact key.`)),
+                  ),
+        ),
+        ...(rowSaid ? [el("div", { class: "item", id: "me-key-rows-said" }, el("small", {}, rowSaid))] : []),
+    ];
+};
 /** The system token: the one the network bills in, as the resource service says. 0: not known. */
 let sysToken = 0;
 let listening = false;
@@ -1221,9 +1393,15 @@ const drawTop = () => {
         me.title = "";
         return;
     }
-    me.setAttribute("aria-label", `Your account: ${who}${fuel && fuel !== "none" ? `, fuel ${fuel.percent}%` : ""}`);
-    me.title = `Signed in as ${who}`;
+    // THE NOTICE: a published key of the account's is not this device's. The dock's own word (the supervisor's frame
+    // said it); it leads to the account's panel, where the row says what it means and has its Remove.
+    const wrong = otherRows();
+    const notice = wrong.length ? `A published key is not this device's: ${wrong.map((row) => row.app || "your account's").join(", ")}. Open to see.` : "";
+    me.dataset.notice = notice ? "keys" : "";
+    me.setAttribute("aria-label", `Your account: ${who}${fuel && fuel !== "none" ? `, fuel ${fuel.percent}%` : ""}${notice ? `. ${notice}` : ""}`);
+    me.title = notice || `Signed in as ${who}`;
     me.replaceChildren(
+        ...(notice ? [el("span", { class: "dot notice", "aria-hidden": "true" })] : []),
         mark(who, who, "avatar"),
         el("span", { class: "who" }, acct(who), ...only(fuelLine())),
         el("span", { class: "ava" }, mark(who, who, "avatar"), ...only(fuelLine())),
@@ -1249,7 +1427,11 @@ const openPanel = (which: Panel, of: typeof view = "main") => {
     // (The account's figures as they are now, each time its panel is opened.)
     if (which === "me" && of === "main") void readFigures();
     // (And whether its key roots are published: asked when the panel is opened, never at the dock's start.)
-    if (which === "me" && of === "main") readKeys();
+    if (which === "me" && of === "main") {
+        readKeys();
+        readKeyRows();
+        readChangedKeys();
+    }
     // The keyboard goes where the eye went.
     if (moved) window.setTimeout(() => $(`panel-${which}`).querySelector<HTMLElement>("button, a")?.focus({ preventScroll: true }), 30);
 };
@@ -1532,6 +1714,8 @@ const mePanel = (): (Node | string)[] => {
         ...(isListed(PROFILE_APP) ? [el("button", { class: "item", type: "button", "data-open": PROFILE_APP }, "Profile")] : []),
         el("button", { class: "item", type: "button", "data-do": "manage" }, "Account & keys"),
         ...keysRow(),
+        ...keyRowsList(),
+        ...changedKeysList(),
         el("button", { class: "item", type: "button", "data-do": "me-settings" }, "Settings"),
         el("button", { class: "item", type: "button", "data-do": "sign-out" }, "Sign out"),
     ];
@@ -1615,7 +1799,7 @@ document.addEventListener("keydown", (event) => {
 
 document.addEventListener("click", (event) => {
     const target = event.target as Element;
-    const t = target.closest<HTMLElement>("[data-open],[data-do],[data-switch],[data-continue],[data-star],[data-add],[data-cat]");
+    const t = target.closest<HTMLElement>("[data-open],[data-do],[data-switch],[data-continue],[data-star],[data-add],[data-cat],[data-remove-key],[data-changed-key]");
     // (A press anywhere else than in what the bar opened closes it.)
     if (!t) return void (panel && !target.closest(".panel") && closePanel());
     // THE ONE PRESS that enters this device's supervisor as the account (the dock's note, `apart`): a round at the
@@ -1663,6 +1847,10 @@ document.addEventListener("click", (event) => {
     // then starts as that account and every app's frame is loaded anew ("Start", below): the app that was open is
     // opened again where it was, as the new account, and says itself what that place is for them.
     if (t.dataset.switch) return void account.switchTo(t.dataset.switch, { path: hereNow() });
+    // THE PERSON'S OWN PRESS on a published key's row, as the browser says it: the one thing that removes it.
+    if (t.dataset.removeKey !== undefined) return removeKeyRow(t.dataset.removeKey, event.isTrusted === true);
+    // THE PERSON'S OWN PRESS on a changed key: the one thing that lets this device use it.
+    if (t.dataset.changedKey !== undefined) return adoptChangedKey(t.dataset.changedKey, event.isTrusted === true);
     switch (t.dataset.do) {
         case "publish-keys":
             // THE PERSON'S OWN PRESS, as the browser says it (a click a script made is not one): the one thing that
@@ -2185,6 +2373,11 @@ const start = (account_: string | null) => {
     keysBusy = false;
     keysPressed = false;
     keysSaid = "";
+    rows = undefined;
+    changedKeys = [];
+    changedBusy = "";
+    rowBusy = "";
+    rowSaid = "";
     sysToken = 0;
     active = undefined;
     stray = undefined;
@@ -2208,6 +2401,10 @@ const start = (account_: string | null) => {
     // (Another account, or nobody: the last one's connection to the introducer is closed and nothing of it is kept.)
     if (who !== account_) peer.reset();
     who = account_;
+    // THE NOTICE of a published key that is not this device's: looked for once the dock has settled, by one read
+    // (the rows and the host's marks; the vault is not asked and nothing is sent). Where the supervisor's frame is
+    // not there yet, the account's panel reads it when it is opened.
+    if (who) window.setTimeout(readKeyRows, KEY_NOTICE_AFTER_MS);
     // (What the supervisor's frame said was said of the dock as it was: it is asked again, below.)
     device = undefined;
     apart = undefined;
@@ -2233,7 +2430,8 @@ const start = (account_: string | null) => {
         // the store lists that the account has not added has nothing carried, whatever frame of it there were.
         serves: (app) => apart === undefined && (mayShow(app) || app === DOCK_APP),
         // THE DOCK'S OWN QUESTIONS go to any app the store lists (the fuel, the balance, the store itself).
-        asks: (app) => apart === undefined && (isListed(app) || app === DOCK_APP),
+        // (And the key directory's, for the account's own panel: it is the network's, listed or not.)
+        asks: (app) => apart === undefined && (isListed(app) || app === DOCK_APP || app === KEY_ROOTS_APP),
         device: onDevice,
     });
     if (!listening) {
@@ -2445,6 +2643,10 @@ const onDevice = (user: string) => {
     /** Whether the account's key roots are published, as the supervisor's frame said when the panel was opened (null: not said), and whether a publication is under way. */
     get keys() {
         return { state: keys ?? null, busy: keysBusy, said: keysSaid };
+    },
+    /** The account's published keys, an app each, as the supervisor's frame said (null: not said); the app whose row is being removed. */
+    get keyRows() {
+        return { rows: rows ?? null, busy: rowBusy, said: rowSaid };
     },
     get favourites() {
         return favouritesOf(desk, apps.map((a) => a.app));
