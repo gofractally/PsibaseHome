@@ -432,3 +432,72 @@ describe("THE DOCK'S OWN PLUGIN (its settings file)", () => {
         ]);
     });
 });
+
+describe("a ticket for the account's connection to the introducer", () => {
+    it("is asked for on the dock's own channel, and given to the dock", async () => {
+        const { carry, posted } = made();
+        const given = carry.ticket("alice");
+        expect(posted.at(-1)).toMatchObject({ type: REQUEST, channel: "dock", action: "intro-ticket", as: "alice" });
+        expect(posted.at(-1)).not.toHaveProperty("provider");
+        const id = posted.at(-1)!.id;
+        carry.back(back("dock", { kind: "intro-ticket", id, ok: true, ticket: "0123456789abcdef0123456789abcdef", socket: "wss://x-intro.net.example/socket" }));
+        expect(await given).toEqual({ ticket: "0123456789abcdef0123456789abcdef", socket: "wss://x-intro.net.example/socket" });
+        const other = carry.ticket("alice", "https://other.example");
+        expect(posted.at(-1)).toMatchObject({ action: "intro-ticket", provider: "https://other.example" });
+        carry.back(back("dock", { kind: "intro-ticket", id: posted.at(-1)!.id, ok: false, code: "unavailable", message: "that account's provider is another node: a login there is not built" }));
+        await expect(other).rejects.toThrow("another node");
+    });
+    it("NO PAGE'S REQUEST FOR ONE IS CARRIED, and an answer that is not a ticket for a socket of the introducer's is refused", async () => {
+        const { carry, posted, told } = made();
+        carry.from(1, "chat", ask("open"));
+        const before = posted.length;
+        expect(carry.from(1, "chat", ask("intro-ticket", { id: 5, as: "alice" }))).toBe(true);
+        expect(posted).toHaveLength(before);
+        expect(told).toEqual([]);
+        const given = carry.ticket("alice");
+        carry.back(back("dock", { kind: "intro-ticket", id: posted.at(-1)!.id, ok: true, ticket: "0123456789abcdef0123456789abcdef", socket: "wss://evil.example/steal?x=" }));
+        await expect(given).rejects.toThrow();
+        // An answer on a page's channel is not the dock's.
+        const again = carry.ticket("alice");
+        carry.back(back("chat:1:c1", { kind: "intro-ticket", id: posted.at(-1)!.id, ok: true, ticket: "0123456789abcdef0123456789abcdef", socket: "wss://x-intro.net.example/socket" }));
+        expect(told).toEqual([]);
+        carry.back(back("dock", { kind: "intro-ticket", id: posted.at(-1)!.id, ok: true, ticket: "0123456789abcdef0123456789abcdef", socket: "wss://x-intro.net.example/socket" }));
+        expect(await again).toMatchObject({ socket: "wss://x-intro.net.example/socket" });
+    });
+});
+
+describe("the account's key roots", () => {
+    it("are asked about on the dock's own channel; the press is said only as the boolean true", async () => {
+        const { carry, posted } = made();
+        const looked = carry.roots("alice", false);
+        expect(posted.at(-1)).toMatchObject({ type: REQUEST, channel: "dock", action: "key-roots", as: "alice", press: false });
+        carry.back(back("dock", { kind: "key-roots", id: posted.at(-1)!.id, ok: true, state: "unpublished" }));
+        expect(await looked).toBe("unpublished");
+        const pressed = carry.roots("alice", true);
+        expect(posted.at(-1)).toMatchObject({ action: "key-roots", as: "alice", press: true });
+        carry.back(back("dock", { kind: "key-roots", id: posted.at(-1)!.id, ok: true, state: "published" }));
+        expect(await pressed).toBe("published");
+        void carry.roots("alice", "yes" as unknown as boolean).catch(() => undefined);
+        expect(posted.at(-1)).toMatchObject({ action: "key-roots", press: false });
+        const refused = carry.roots("alice", true);
+        carry.back(back("dock", { kind: "key-roots", id: posted.at(-1)!.id, ok: false, code: "unavailable", message: "chain: the node answered 500" }));
+        await expect(refused).rejects.toThrow("the node answered 500");
+        const odd = carry.roots("alice", false);
+        carry.back(back("dock", { kind: "key-roots", id: posted.at(-1)!.id, ok: true, state: "whatever" }));
+        await expect(odd).rejects.toThrow();
+    });
+    it("NO PAGE'S REQUEST FOR IT IS CARRIED, with a press or without, and an answer on a page's channel is not the dock's", async () => {
+        const { carry, posted, told } = made();
+        carry.from(1, "chat", ask("open"));
+        const before = posted.length;
+        expect(carry.from(1, "chat", ask("key-roots", { id: 5, as: "alice", press: true }))).toBe(true);
+        expect(carry.from(1, "chat", ask("key-roots", { id: 6, as: "alice", press: false }))).toBe(true);
+        expect(posted).toHaveLength(before);
+        expect(told).toEqual([]);
+        const looked = carry.roots("alice", false);
+        carry.back(back("chat:1:c1", { kind: "key-roots", id: posted.at(-1)!.id, ok: true, state: "published" }));
+        expect(told).toEqual([]);
+        carry.back(back("dock", { kind: "key-roots", id: posted.at(-1)!.id, ok: true, state: "unpublished" }));
+        expect(await looked).toBe("unpublished");
+    });
+});
