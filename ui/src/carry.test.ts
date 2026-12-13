@@ -345,6 +345,41 @@ describe("THE DOCK'S OWN QUESTION of an app's plugin, for its bar (fuel, the sys
         await asked;
         expect(told).toEqual([]);
     });
+    it("THE SUPERVISOR'S LIST OF OUTSIDE HOSTS is read and changed on that channel, unopened, with ids no call of the dock's has", async () => {
+        const { carry, posted, told } = made();
+        const fuel = carry.ask("ipfs", "x").catch(() => undefined);
+        const call = posted.find((m) => m.action === "call")!;
+        const list = carry.outside("ipfs", "outside-list");
+        const add = carry.outside("ipfs", "outside-add", { via: "ipfs", host: "x-files.nordhost.example", shown_ms: 2400 });
+        const remove = carry.outside("chat", "outside-remove", { via: "chat", host: "x-files.nordhost.example" });
+        const sent = posted.filter((m) => String(m.action).startsWith("outside-"));
+        expect(sent[0]).toEqual({ type: REQUEST, channel: "dock/ipfs", action: "outside-list", id: sent[0].id });
+        // THE ADD CARRIES THE QUESTION THE PERSON ANSWERED: the same line, and how long it was up.
+        expect(sent[1]).toEqual({ type: REQUEST, channel: "dock/ipfs", action: "outside-add", id: sent[1].id, app: "ipfs", via: "ipfs", host: "x-files.nordhost.example", asked: { app: "ipfs", via: "ipfs", host: "x-files.nordhost.example", shown_ms: 2400 } });
+        expect(sent[2]).toEqual({ type: REQUEST, channel: "dock/chat", action: "outside-remove", id: sent[2].id, app: "chat", via: "chat", host: "x-files.nordhost.example" });
+        // (No channel was opened for `chat`: the supervisor needs none for these.)
+        expect(posted.filter((m) => m.action === "open").map((m) => m.channel)).toEqual(["dock/ipfs"]);
+        expect(new Set([call.id, ...sent.map((m) => m.id)]).size).toBe(4);
+        for (const m of sent) expect(typeof m.id).toBe("number");
+        // An answer on ANOTHER app's channel with that id is not this question's answer.
+        carry.back(back("dock/chat", { kind: "reply", id: sent[0].id, ok: true, lines: [{ app: "chat" }] }));
+        const lines = [{ app: "ipfs", via: "ipfs", host: "x-files.nordhost.example", at: 9 }];
+        carry.back(back("dock/ipfs", { kind: "reply", id: sent[0].id, ok: true, lines }));
+        carry.back(back("dock/ipfs", { kind: "reply", id: sent[1].id, ok: false, why: "too-soon" }));
+        carry.back(back("dock/chat", { kind: "reply", id: sent[2].id, ok: true }));
+        await expect(list).resolves.toEqual({ ok: true, lines });
+        await expect(add).resolves.toEqual({ ok: false, why: "too-soon" });
+        await expect(remove).resolves.toEqual({ ok: true, lines: undefined });
+        // The plugin call on the same channel is still its own.
+        carry.back(back("dock/ipfs", { kind: "reply", id: call.id, ok: true, json: "{}" }));
+        await fuel;
+        expect(told).toEqual([]);
+        // Nobody signed in, or not an app: nothing is sent, and the answer is a refusal.
+        const nobody = made(null);
+        await expect(nobody.carry.outside("ipfs", "outside-list")).resolves.toEqual({ ok: false, why: "not-signed-in" });
+        await expect(carry.outside("NOT AN APP", "outside-list")).resolves.toEqual({ ok: false, why: "not-signed-in" });
+        expect(nobody.posted).toEqual([]);
+    });
     it("asks nothing for nobody, or of an app the dock does not speak for", async () => {
         const nobody = made(null);
         await expect(nobody.carry.ask("vserver", "fuel")).rejects.toThrow();
@@ -487,23 +522,14 @@ describe("the account's published keys, an app each", () => {
         const refused = carry.keyRows("alice", "chat", true);
         carry.back(back("dock", { kind: "key-rows", id: posted.at(-1)!.id, ok: false, code: "unavailable", message: "vault-locked: nothing was sent" }));
         await expect(refused).rejects.toThrow("nothing was sent");
-        // THE LOOK AT THE DOCK'S START says so (`marked`), and only it: the frame then answers from its marks alone.
-        void carry.keyRows("alice", undefined, false, true).catch(() => undefined);
-        expect(posted.at(-1)).toEqual({ type: REQUEST, channel: "dock", action: "key-rows", id: posted.at(-1)!.id, as: "alice", press: false, marked: true });
-        void carry.keyRows("alice", "chat", true, true).catch(() => undefined);
-        expect("marked" in posted.at(-1)!).toBe(false);
         // A ROW OF ANOTHER PASSKEY's key, and the account's own row (no app's name, kind 3, said only as another's).
         const others = carry.keyRows("alice", undefined, false);
         carry.back(back("dock", { kind: "key-rows", id: posted.at(-1)!.id, ok: true, rows: [{ app: "", kind: 3, other: true }, { app: "chat", kind: 2, other: true }, { app: "notes-x", kind: 0 }] }));
         expect(await others).toEqual([{ app: "", kind: 3, other: true }, { app: "chat", kind: 2, other: true }, { app: "notes-x", kind: 0 }]);
-        // THE ACCOUNT'S OLDER KEY ROOTS of another passkey: no app's name either, kind 4, said only as another's.
-        const roots = carry.keyRows("alice", undefined, false);
-        carry.back(back("dock", { kind: "key-rows", id: posted.at(-1)!.id, ok: true, rows: [{ app: "", kind: 3, other: true }, { app: "", kind: 4, other: true }, { app: "chat", kind: 2 }] }));
-        expect(await roots).toEqual([{ app: "", kind: 3, other: true }, { app: "", kind: 4, other: true }, { app: "chat", kind: 2 }]);
         // Its removal names it: the empty name, with the press.
         void carry.keyRows("alice", "", true).catch(() => undefined);
         expect(posted.at(-1)).toMatchObject({ action: "key-rows", remove: "", press: true });
-        for (const rows of ["x", [{ app: "Chat", kind: 1 }], [{ app: "chat", kind: 3 }], [{ app: "chat" }], [null], [{ app: "", kind: 3 }], [{ app: "", kind: 1, other: true }], [{ app: "", kind: 4 }], [{ app: "chat", kind: 4, other: true }], [{ app: "", kind: 5, other: true }], [{ app: "chat", kind: 0, other: true }], [{ app: "chat", kind: 1, other: "yes" }]]) {
+        for (const rows of ["x", [{ app: "Chat", kind: 1 }], [{ app: "chat", kind: 3 }], [{ app: "chat" }], [null], [{ app: "", kind: 3 }], [{ app: "", kind: 1, other: true }], [{ app: "chat", kind: 0, other: true }], [{ app: "chat", kind: 1, other: "yes" }]]) {
             const odd = carry.keyRows("alice", undefined, false);
             carry.back(back("dock", { kind: "key-rows", id: posted.at(-1)!.id, ok: true, rows }));
             await expect(odd).rejects.toThrow();
@@ -522,5 +548,41 @@ describe("the account's published keys, an app each", () => {
         expect(told).toEqual([]);
         carry.back(back("dock", { kind: "key-rows", id: posted.at(-1)!.id, ok: true, rows: [{ app: "chat", kind: 1 }] }));
         expect(await looked).toEqual([{ app: "chat", kind: 1 }]);
+    });
+});
+
+describe("the account's key roots", () => {
+    it("are asked about on the dock's own channel; the press is said only as the boolean true", async () => {
+        const { carry, posted } = made();
+        const looked = carry.roots("alice", false);
+        expect(posted.at(-1)).toMatchObject({ type: REQUEST, channel: "dock", action: "key-roots", as: "alice", press: false });
+        carry.back(back("dock", { kind: "key-roots", id: posted.at(-1)!.id, ok: true, state: "unpublished" }));
+        expect(await looked).toBe("unpublished");
+        const pressed = carry.roots("alice", true);
+        expect(posted.at(-1)).toMatchObject({ action: "key-roots", as: "alice", press: true });
+        carry.back(back("dock", { kind: "key-roots", id: posted.at(-1)!.id, ok: true, state: "published" }));
+        expect(await pressed).toBe("published");
+        void carry.roots("alice", "yes" as unknown as boolean).catch(() => undefined);
+        expect(posted.at(-1)).toMatchObject({ action: "key-roots", press: false });
+        const refused = carry.roots("alice", true);
+        carry.back(back("dock", { kind: "key-roots", id: posted.at(-1)!.id, ok: false, code: "unavailable", message: "chain: the node answered 500" }));
+        await expect(refused).rejects.toThrow("the node answered 500");
+        const odd = carry.roots("alice", false);
+        carry.back(back("dock", { kind: "key-roots", id: posted.at(-1)!.id, ok: true, state: "whatever" }));
+        await expect(odd).rejects.toThrow();
+    });
+    it("NO PAGE'S REQUEST FOR IT IS CARRIED, with a press or without, and an answer on a page's channel is not the dock's", async () => {
+        const { carry, posted, told } = made();
+        carry.from(1, "chat", ask("open"));
+        const before = posted.length;
+        expect(carry.from(1, "chat", ask("key-roots", { id: 5, as: "alice", press: true }))).toBe(true);
+        expect(carry.from(1, "chat", ask("key-roots", { id: 6, as: "alice", press: false }))).toBe(true);
+        expect(posted).toHaveLength(before);
+        expect(told).toEqual([]);
+        const looked = carry.roots("alice", false);
+        carry.back(back("chat:1:c1", { kind: "key-roots", id: posted.at(-1)!.id, ok: true, state: "published" }));
+        expect(told).toEqual([]);
+        carry.back(back("dock", { kind: "key-roots", id: posted.at(-1)!.id, ok: true, state: "unpublished" }));
+        expect(await looked).toBe("unpublished");
     });
 });

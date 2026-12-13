@@ -143,6 +143,13 @@ export interface Carrier {
      */
     seal(action: "seal" | "unseal", name: string, data: string, as: string): Promise<string>;
     /**
+     * THE SUPERVISOR'S LIST OF OUTSIDE HOSTS, for `app`, read or changed by the dock (Supervisor OUTSIDE-HOSTS.md,
+     * "The dock's three actions"): on the dock's own channel `dock/<app>`, which no page's channel can be named.
+     * `outside-add` carries the question the person answered (`asked`: the same line, and how long it was up).
+     * Never rejects: no answer, or one that is not one, is `{ ok: false, why }`.
+     */
+    outside(app: string, action: "outside-list" | "outside-add" | "outside-remove", line?: { via: string; host: string; shown_ms?: number }): Promise<OutsideAnswer>;
+    /**
      * A TICKET FOR THE ACCOUNT'S CONNECTION TO A PROVIDER'S INTRODUCER (Supervisor host/intro-ticket.ts), on the
      * dock's own channel: the supervisor's frame asks the node for it with `as`'s token, which stays there, and
      * gives it to the dock and to no page. `provider`: that node's origin; none: this network's own. No page's
@@ -150,14 +157,21 @@ export interface Carrier {
      */
     ticket(as: string, provider?: string): Promise<{ ticket: string; socket: string }>;
     /**
+     * THE ACCOUNT'S KEY ROOTS in the directory (Supervisor host/publish-roots.ts), on the dock's own channel.
+     * `press` false: whether they are published (one read; nothing is sent). `press` true: THE PERSON PRESSED
+     * "Publish my older key roots" in the dock's panel, and the supervisor's frame publishes them: one transaction of the
+     * account's. The caller says `true` only for a press the browser says the person made. No page's request for
+     * this is carried (`CARRIED`). Rejects where it could not be read or done.
+     */
+    roots(as: string, press: boolean): Promise<RootsState>;
+    /**
      * THE ACCOUNT'S OWN PUBLISHED KEYS, one an app (Supervisor host/publish-roots.ts `keyRowsAsked`), on the dock's
      * own channel. Without `remove`: the rows (one read; nothing is sent). `remove` with `press` true: THE PERSON
      * PRESSED "Remove" on that app's row in the dock's panel; the supervisor's frame removes it (one transaction of
      * the account's) and answers the rows as they are then. The caller says `true` only for a press the browser says
      * the person made. No page's request for this is carried (`CARRIED`). Rejects where it could not be read or done.
      */
-    /** `marked`: the dock's look at its start, answered only from a mark the supervisor's frame keeps (no rows, and nothing asked of the node, where there is none). */
-    keyRows(as: string, remove: string | undefined, press: boolean, marked?: boolean): Promise<KeyRow[]>;
+    keyRows(as: string, remove: string | undefined, press: boolean): Promise<KeyRow[]>;
 }
 
 /**
@@ -171,28 +185,31 @@ export type KeyRow = { app: string; kind: number; other?: true };
 /** THE ACCOUNT'S OWN ROW among them (its first-contact key): no app's name, `kind` 3. Listed only with `other`. */
 export const ACCOUNT_ROW = "";
 export const KIND_ACCOUNT = 3;
-/** THE ACCOUNT'S OLDER KEY ROOTS among them: no app's name either, `kind` 4. Listed only with `other`; it has no removal. */
-export const KIND_ROOTS = 4;
 const APP_NAME = /^[a-z][a-z0-9-]{0,17}$/;
 /** The rows of an answer, if it is one: at most 256, each an app's name and a kind. */
 const keyRowsOf = (rows: unknown): KeyRow[] | undefined =>
     Array.isArray(rows) &&
-    rows.length <= 258 &&
+    rows.length <= 257 &&
     rows.every(
         (row) =>
             typeof row?.app === "string" &&
             (row.other === undefined || row.other === true) &&
             // (The account's own row is said only as another passkey's; an app's removed-and-held row never is.)
-            (row.app === ACCOUNT_ROW ? (row.kind === KIND_ACCOUNT || row.kind === KIND_ROOTS) && row.other === true : APP_NAME.test(row.app) && (row.kind === 1 || row.kind === 2 || (row.kind === 0 && row.other === undefined))),
+            (row.app === ACCOUNT_ROW ? row.kind === KIND_ACCOUNT && row.other === true : APP_NAME.test(row.app) && (row.kind === 1 || row.kind === 2 || (row.kind === 0 && row.other === undefined))),
     )
         ? (rows as KeyRow[]).map((row) => ({ app: row.app, kind: row.kind, ...(row.other === true ? { other: true as const } : {}) }))
         : undefined;
 
-/** How long the dock waits for a removal the person pressed: the vault's frame, the chain's row, a transaction and its block. */
+/** What the supervisor's frame says of an account's key roots (common-lib messaging, `key-roots`). */
+export type RootsState = "published" | "unpublished" | "other-passkey" | "no-vault";
+const ROOTS_STATES: readonly string[] = ["published", "unpublished", "other-passkey", "no-vault"];
+/** How long the dock waits for a publication: the vault's frame, the chain's row, a transaction and its block. */
 export const ROOTS_WAIT_MS = 60_000;
 
 /** How long the dock waits for an answer to a question of its own. */
 export const ASK_WAIT_MS = 20_000;
+/** What the supervisor answers about its list of outside hosts: its lines for the app, or why not in its word. */
+export type OutsideAnswer = { ok: true; lines: unknown } | { ok: false; why: string };
 
 /**
  * Who a `state` of the supervisor's says its host runs as ("": nobody); undefined: it says nothing of that. The one
@@ -263,12 +280,15 @@ export const carrier = (deps: {
         }
         of.waiting.clear();
     };
+    /** What the dock asked of the supervisor's list of outside hosts, by id (the ids of `ask`: one sequence, so that none meets a call's on the same channel). */
+    const outsideWaits = new Map<number, { channel: string; resolve(answer: OutsideAnswer): void; timer: ReturnType<typeof setTimeout> }>();
     const sealing = new Map<number, { resolve(data: string): void; reject(why: Error): void; timer: ReturnType<typeof setTimeout> }>();
     let sealId = 100;
     const ticketing = new Map<number, { resolve(given: { ticket: string; socket: string }): void; reject(why: Error): void; timer: ReturnType<typeof setTimeout> }>();
+    const rooting = new Map<number, { resolve(state: RootsState): void; reject(why: Error): void; timer: ReturnType<typeof setTimeout> }>();
     const rowing = new Map<number, { resolve(rows: KeyRow[]): void; reject(why: Error): void; timer: ReturnType<typeof setTimeout> }>();
     return {
-        keyRows(as, remove, press, marked) {
+        keyRows(as, remove, press) {
             return new Promise((resolve, reject) => {
                 own();
                 const id = ++sealId;
@@ -282,7 +302,22 @@ export const carrier = (deps: {
                     removing ? ROOTS_WAIT_MS : ASK_WAIT_MS,
                 );
                 rowing.set(id, { resolve, reject, timer });
-                deps.post({ type: REQUEST, channel: OWN, action: "key-rows", id, as, ...(removing ? { remove } : {}), press: removing, ...(marked === true && !removing ? { marked: true } : {}) });
+                deps.post({ type: REQUEST, channel: OWN, action: "key-rows", id, as, ...(removing ? { remove } : {}), press: removing });
+            });
+        },
+        roots(as, press) {
+            return new Promise((resolve, reject) => {
+                own();
+                const id = ++sealId;
+                const timer = setTimeout(
+                    () => {
+                        rooting.delete(id);
+                        reject(new Error("no answer"));
+                    },
+                    press === true ? ROOTS_WAIT_MS : ASK_WAIT_MS,
+                );
+                rooting.set(id, { resolve, reject, timer });
+                deps.post({ type: REQUEST, channel: OWN, action: "key-roots", id, as, press: press === true });
             });
         },
         ticket(as, provider) {
@@ -307,6 +342,20 @@ export const carrier = (deps: {
                 }, ASK_WAIT_MS * 2);
                 sealing.set(id, { resolve, reject, timer });
                 deps.post({ type: REQUEST, channel: OWN, action, id, name, data, as });
+            });
+        },
+        outside(app, action, line) {
+            return new Promise((resolve) => {
+                if (!APP.test(app) || !deps.who()) return resolve({ ok: false, why: "not-signed-in" });
+                const channel = `dock/${app}`;
+                const id = ++askId;
+                const timer = setTimeout(() => {
+                    outsideWaits.delete(id);
+                    resolve({ ok: false, why: "no-answer" });
+                }, ASK_WAIT_MS);
+                outsideWaits.set(id, { channel, resolve, timer });
+                const named = line ? { app, via: line.via, host: line.host } : {};
+                deps.post({ type: REQUEST, channel, action, id, ...named, ...(action === "outside-add" && line ? { asked: { ...named, shown_ms: line.shown_ms ?? 0 } } : {}) });
             });
         },
         ask(app, method, args) {
@@ -431,6 +480,16 @@ export const carrier = (deps: {
                     else waits.reject(new Error(typeof given.message === "string" ? given.message.slice(0, 200) : "no ticket"));
                     return;
                 }
+                const rooted = m.payload as { kind?: unknown; id?: unknown; ok?: unknown; state?: unknown; message?: unknown };
+                if (rooted.kind === "key-roots" && typeof rooted.id === "number") {
+                    const waits = rooting.get(rooted.id);
+                    if (!waits) return;
+                    rooting.delete(rooted.id);
+                    clearTimeout(waits.timer);
+                    if (rooted.ok === true && typeof rooted.state === "string" && ROOTS_STATES.includes(rooted.state)) waits.resolve(rooted.state as RootsState);
+                    else waits.reject(new Error(typeof rooted.message === "string" ? rooted.message.slice(0, 200) : "not said"));
+                    return;
+                }
                 const rowed = m.payload as { kind?: unknown; id?: unknown; ok?: unknown; rows?: unknown; message?: unknown };
                 if (rowed.kind === "key-rows" && typeof rowed.id === "number") {
                     const waits = rowing.get(rowed.id);
@@ -452,6 +511,16 @@ export const carrier = (deps: {
                     else waits.reject(new SealError(typeof sealed.code === "string" ? sealed.code : "unavailable", typeof sealed.message === "string" ? sealed.message.slice(0, 200) : "not done"));
                 }
                 return;
+            }
+            // THE SUPERVISOR'S ANSWER ABOUT ITS LIST OF OUTSIDE HOSTS: a `reply` on a `dock/<app>` channel with an id
+            // the dock asked that with. (Such a channel need not be open, and `asks` may not have it.)
+            const listed = m.payload as { kind?: unknown; id?: unknown; ok?: unknown; lines?: unknown; why?: unknown };
+            const waits = listed.kind === "reply" && typeof listed.id === "number" ? outsideWaits.get(listed.id) : undefined;
+            if (waits) {
+                if (waits.channel !== m.channel) return;
+                outsideWaits.delete(listed.id as number);
+                clearTimeout(waits.timer);
+                return waits.resolve(listed.ok === true ? { ok: true, lines: listed.lines } : { ok: false, why: typeof listed.why === "string" ? listed.why.slice(0, 40) : "refused" });
             }
             const mine = asks.get(m.channel);
             if (mine) {
