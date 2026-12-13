@@ -40,6 +40,12 @@
             </div>
             <span class="slash" aria-hidden="true">/</span>
             <div id="here"></div>
+            <!--
+                THE LEVEL'S ONE OFFER (src/pwa.ts; README, decisions 38 and 39): in a tab of a browser only, at the
+                bar's centre on a wide window. It is the dock's own knowledge (how this device reaches the network),
+                and no app's. It opens the dock's sheet "Improve your experience".
+            -->
+            <button id="up" class="btn" type="button" data-pwa="improve" aria-haspopup="dialog" aria-label="Improve your experience" title="Improve your experience" hidden></button>
             <span class="grow"></span>
             <div class="r">
                 <!-- While a window of another network is open for an app: said here, never over an app's page. -->
@@ -66,8 +72,6 @@
             <section id="desktop" hidden>
                 <h1 id="hello"></h1>
                 <p id="lead"></p>
-                <!-- THE INVITATION TO INSTALL (pwa.ts): only where the browser can, never in the installed app. -->
-                <section id="pwa-card" aria-labelledby="pwa-card-head" hidden></section>
                 <label id="find-row" hidden>
                     <span aria-hidden="true">⌕</span>
                     <input id="find" type="search" placeholder="Search apps" aria-label="Search apps" autocomplete="off" spellcheck="false" />
@@ -90,15 +94,15 @@
             </section>
             <div id="note" hidden></div>
             <!-- Another app's own page, put on top of the app that asked (main.ts, "asking"). The dock draws the frame around it and nothing inside it. -->
-            <!-- A WINDOW of the dock's own, over the app in front, which is dimmed a little and takes no press and no key. The title bar is the dock's (who wants to act through whom); the body is the owning app's own page. A press on the dimmed part does nothing. -->
-            <section id="ask" hidden role="dialog" aria-modal="true" aria-labelledby="ask-app" aria-describedby="ask-why">
-                <header tabindex="-1">
+            <section id="ask" hidden aria-live="polite">
+                <header>
                     <span id="ask-mark"></span>
                     <div class="grow">
                         <b id="ask-app"></b>
                         <small id="ask-why"></small>
                     </div>
-                    <button class="ask-x" id="ask-x" type="button" data-do="ask-close">×</button>
+                    <button class="info" type="button" aria-label="Who is asking" data-tip="This question comes from the app named here, not from the app behind it. Only you can answer it."></button>
+                    <button class="press quiet" type="button" data-do="ask-close">Not now</button>
                 </header>
                 <div id="ask-body"></div>
             </section>
