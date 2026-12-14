@@ -11,7 +11,6 @@
 // app's view (decision 17: a bundled app, and the dock only reports what
 // the app itself says). EVERY TEXT OF A CARD IS ITS DEVELOPER'S: the dock
 // shows it as text, cut to a length, never as markup.
-import { type Who, isThroughHome, mayAskApps, pathThroughHome, throughHome } from "./asks";
 import { type Named, isApp } from "./desk";
 
 /** The store's account. */
@@ -79,7 +78,7 @@ export type DockApp = Named & { icon?: string };
  * the dock's page asks no other app's host and its content policy (`img-src 'self'`) stays as it is. The store
  * answers a picture to anybody. The dock's worker keeps nothing under `/proxy/` (sw-core.ts).
  */
-export const pictureOf = (icon: string, who: Who): string => (icon && ICON.test(icon) ? (throughHome(who, STORE_APP, icon) ?? "") : "");
+export const pictureOf = (icon: string): string => (icon && ICON.test(icon) ? `/proxy/${STORE_APP}${icon}` : "");
 
 /**
  * THE DOCK'S LIST, from the store's answer for the account (`my_apps`, in its order). A card with a listing is shown
@@ -87,24 +86,18 @@ export const pictureOf = (icon: string, who: Who): string => (icon && ICON.test(
  * yet, so it cannot be listed) is shown by the name the network's own list gives it (`candidates`: apps.txt); one
  * that has neither is not shown: the dock has nothing true to call it.
  */
-/** A card's picture as the dock asks for it, for `who`: none for a visitor (the app then keeps its letter). */
-const withPicture = (card: StoreCard, who: Who): { icon?: string } => {
-    const icon = card.icon ? pictureOf(card.icon, who) : "";
-    return icon ? { icon } : {};
-};
-
-export const dockOf = (cards: readonly StoreCard[], candidates: readonly Named[], who: Who): DockApp[] => {
+export const dockOf = (cards: readonly StoreCard[], candidates: readonly Named[]): DockApp[] => {
     const apps: DockApp[] = [];
     for (const card of cards) {
         const known = candidates.find((c) => c.app === card.account);
-        if (card.name) apps.push({ app: card.account, name: card.name, about: card.line, ...withPicture(card, who) });
+        if (card.name) apps.push({ app: card.account, name: card.name, about: card.line, ...(card.icon ? { icon: pictureOf(card.icon) } : {}) });
         else if (known) apps.push({ ...known });
     }
     return apps;
 };
 
 /** A card of the store as an app the dock can name and open (it need not be in the account's dock). */
-export const namedOf = (card: StoreCard, who: Who): DockApp | undefined => (card.name ? { app: card.account, name: card.name, about: card.line, ...withPicture(card, who) } : undefined);
+export const namedOf = (card: StoreCard): DockApp | undefined => (card.name ? { app: card.account, name: card.name, about: card.line, ...(card.icon ? { icon: pictureOf(card.icon) } : {}) } : undefined);
 
 /** A category as a person reads it: the store's word, with a capital. Only the store's own words are shown. */
 const CATEGORIES: ReadonlySet<string> = new Set(["games", "productivity", "money", "social", "tools", "media", "developer", "network"]);
@@ -137,8 +130,7 @@ export const keptDock = (text: string | null, account: string): DockApp[] | unde
             if (!isApp(a.app) || apps.some((x) => x.app === a.app)) continue;
             const name = line(a.name, MAX_NAME);
             if (!name) continue;
-            // (A kept picture is an address of the dock's own asking for THIS account, held to that: asks.ts.)
-            const icon = mayAskApps(account) && isThroughHome(a.icon, STORE_APP, `/listing/${a.app}/`) && ICON.test(pathThroughHome(a.icon, STORE_APP)) ? a.icon : undefined;
+            const icon = typeof a.icon === "string" && a.icon.startsWith(`/proxy/${STORE_APP}/listing/${a.app}/`) && ICON.test(a.icon.slice(`/proxy/${STORE_APP}`.length)) ? a.icon : undefined;
             apps.push({ app: a.app, name, about: line(a.about, MAX_LINE), ...(icon ? { icon } : {}) });
         }
         return apps;
