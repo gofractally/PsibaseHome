@@ -66,8 +66,7 @@ store.set(SESSION_KEY, "1", sessionStorage);
     const to = resumeAt({ standalone: standalone(), first: firstOfSession, path: location.pathname, search: location.search, hash: location.hash, last: store.get(LAST_KEY) });
     if (to) history.replaceState(null, "", to);
 }
-// (`at.active`: the app the dock has in front, as it last drew itself; an address the dock frames nothing for has none.)
-const putAway = () => store.set(LAST_KEY, lastOf(`${location.pathname}${location.search}${location.hash}`, at.active));
+const putAway = () => store.set(LAST_KEY, lastOf(`${location.pathname}${location.search}${location.hash}`));
 document.addEventListener("visibilitychange", () => {
     if (document.visibilityState === "hidden") putAway();
 });
