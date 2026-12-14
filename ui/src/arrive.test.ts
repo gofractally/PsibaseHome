@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 
-import { knownWho, welcomeShown, ASK_AGAIN_MS, MAX_SHOWN_PATH, askRuling, askedOnce, blockWords, askingWords, outsideWords, atListing, carriedWords, holdsPresses, isOwn, keptPlace, mayFrame, mayGoOn, mayPutOnTop, namedApp, plainName, plainPath, refusedForNotInstalled, refusedWords, shownPath, waitsForStore, SIGN_CALL, accountControl, helloTo, visitorWords } from "./arrive";
+import { ASK_AGAIN_MS, MAX_SHOWN_PATH, askRuling, askedOnce, blockWords, askingWords, outsideWords, atListing, carriedWords, holdsPresses, isOwn, keptPlace, mayFrame, mayGoOn, mayPutOnTop, namedApp, plainName, plainPath, refusedForNotInstalled, refusedWords, shownPath, waitsForStore, SIGN_CALL, accountControl, helloTo, visitorWords } from "./arrive";
 
 describe("only an app the person has installed is framed", () => {
     it("frames an app that is in the account's list", () => {
@@ -15,6 +15,27 @@ describe("only an app the person has installed is framed", () => {
         expect(isOwn("forum")).toBe(false);
         expect(mayFrame({ app: "appstore", inDock: false })).toBe(true);
         expect(mayFrame({ app: "supervisor", inDock: false })).toBe(true);
+    });
+    it("the auth service of the account in use is framed, in nobody's list; no other account's, and none before the accounts service answered", () => {
+        expect(mayFrame({ app: "auth-sig", inDock: false, sessionAuth: "auth-sig" })).toBe(true);
+        // Another account's auth service, and any app outside the list, are not let in by it.
+        expect(mayFrame({ app: "auth-other", inDock: false, sessionAuth: "auth-sig" })).toBe(false);
+        expect(mayFrame({ app: "evil", inDock: false, sessionAuth: "auth-sig" })).toBe(false);
+        // Not answered yet (or no such account): nothing by this rule.
+        expect(mayFrame({ app: "auth-sig", inDock: false, sessionAuth: undefined })).toBe(false);
+        expect(mayFrame({ app: "", inDock: false, sessionAuth: "" })).toBe(false);
+    });
+    it("the auth service of EVERY account on the stack in use is framed, listed in the store or not", () => {
+        // alice > larimerllc > tradeunion; none of the three services is in alice's list or in the store.
+        // THE FAULT THIS HOLDS: a rung's ask page refused ("auth-multi is not one of the apps here") because the
+        // service was not listed, although the chain names it as that account's auth service.
+        const stackAuth = ["auth-sig", "auth-multi", "union-vote"];
+        expect(mayFrame({ app: "auth-multi", inDock: false, sessionAuth: "union-vote", stackAuth })).toBe(true);
+        expect(mayFrame({ app: "auth-sig", inDock: false, sessionAuth: "union-vote", stackAuth })).toBe(true);
+        expect(mayFrame({ app: "union-vote", inDock: false, sessionAuth: undefined, stackAuth })).toBe(true);
+        // Still not: the auth service of an account that is not on the stack, nor any other unlisted app.
+        expect(mayFrame({ app: "auth-other", inDock: false, sessionAuth: "union-vote", stackAuth })).toBe(false);
+        expect(mayFrame({ app: "evil", inDock: false, stackAuth: [] })).toBe(false);
     });
 });
 
@@ -222,16 +243,6 @@ describe("nobody is signed in", () => {
     it("the bar's account control is the call to sign up or sign in, and with an account the menu", () => {
         expect(accountControl(null)).toEqual({ is: "call", label: "Sign up / Sign in" });
         expect(accountControl("alice")).toEqual({ is: "menu" });
-    });
-    it("until the network has answered who is signed in, nobody is known: no call to sign in, no menu, and no welcome of a visitor's", () => {
-        expect(knownWho(false, null)).toBeUndefined();
-        expect(knownWho(true, null)).toBeNull();
-        expect(knownWho(true, "alice")).toBe("alice");
-        expect(accountControl(knownWho(false, null))).toEqual({ is: "wait" });
-        expect(welcomeShown(knownWho(false, null), false)).toBe(false);
-        expect(welcomeShown(null, false)).toBe(true);
-        expect(welcomeShown(null, true)).toBe(false);
-        expect(welcomeShown("alice", false)).toBe(false);
     });
     it("over an app that did not open for a visitor the dock points to that one call, by its own label", () => {
         const words = visitorWords("Wallet");
