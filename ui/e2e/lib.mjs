@@ -2,9 +2,10 @@
 // frame did. Run from a directory that holds node_modules/playwright-core.
 //   PSIBASE_HOST=<host> NODE_EXTRA_CA_CERTS=<ca.pem> node <script>.mjs <port>
 import fs from "node:fs";
+import https from "node:https";
 import os from "node:os";
 import path from "node:path";
-import { execFileSync } from "node:child_process";
+import tls from "node:tls";
 import { createHash } from "node:crypto";
 import { chromium } from "playwright-core";
 
@@ -18,6 +19,30 @@ export const root = `${process.env.PSIBASE_HOST ?? "psibase.localhost"}:${port}`
 export const originOf = (app) => `https://${app}.${root}`;
 export const WWW = originOf("www");
 export const HOME = originOf("home");
+/**
+ * WHETHER THIS NODE MAKES NEW ACCOUNTS, as its sign-up service says to anybody (`x-signup`'s `/status`): a node whose
+ * operator has not opened sign-up there (one that joined a network, say) does not, and a walk that needs a new
+ * account cannot be walked on it. `{ open, providers, ... }`; `creates`: plainly open, with a way offered.
+ */
+export const signUpStatus = () =>
+    new Promise((resolve, reject) => {
+        const name = process.env.PSIBASE_HOST ?? "psibase.localhost";
+        const ca = process.env.PSIBASE_CA ? fs.readFileSync(path.join(process.env.PSIBASE_CA, "ca.pem")) : undefined;
+        https
+            .get({ host: "127.0.0.1", port: Number(port), servername: `x-signup.${name}`, path: "/status", ca, headers: { Host: `x-signup.${root}`, Accept: "application/json" } }, (reply) => {
+                let text = "";
+                reply.on("data", (chunk) => (text += chunk));
+                reply.on("end", () => {
+                    try {
+                        const status = JSON.parse(text);
+                        resolve({ ...status, creates: status.open === true && Array.isArray(status.providers) && status.providers.length > 0 });
+                    } catch {
+                        reject(new Error(`the sign-up service's /status answered ${reply.statusCode}: ${text.slice(0, 200)}`));
+                    }
+                });
+            })
+            .on("error", (e) => reject(new Error(`the sign-up service's /status could not be asked: ${e.message}`)));
+    });
 export const shots = process.env.SHOTS ?? "/tmp/home-dock/shots";
 fs.mkdirSync(shots, { recursive: true });
 const exe =
@@ -28,23 +53,28 @@ const exe =
 // A NODE WHOSE CERTIFICATE IS OF A CA THAT IS IN NO KEYCHAIN (PSIBASE_CA: that CA's DIRECTORY, which holds its
 // certificate as ca.pem: the one meaning the name has in every tool here, boot-chain.sh, check-app,
 // clpsi-drivers.sh, production-walk.mjs. A file is not taken in its place.) The node's
-// own certificate is asked of the node and CHECKED AGAINST THAT CA here (openssl; a certificate the CA did not sign
+// own certificate is asked of the node and CHECKED AGAINST THAT CA here (node's TLS; a certificate the CA did not sign
 // ends the run); this headless browser alone is then told that certificate's public key, and that every name under
 // the network's is this machine and no other name is anywhere (nothing is asked of a name server).
-const pinned = () => {
+const pinned = async () => {
     const dir = process.env.PSIBASE_CA;
     if (!dir) return [];
     const ca = path.join(dir, "ca.pem");
     if (!fs.existsSync(ca) || !fs.statSync(ca).isFile()) throw new Error(`PSIBASE_CA is ${dir}, and there is no certificate at ${ca}: PSIBASE_CA names the DIRECTORY of the certificate authority (the one that holds ca.pem), not a file`);
     const name = process.env.PSIBASE_HOST ?? "psibase.localhost";
-    const said = execFileSync("openssl", ["s_client", "-connect", `127.0.0.1:${port}`, "-servername", `home.${name}`, "-CAfile", ca, "-verify_return_error", "-verify_hostname", `home.${name}`], { input: "", stdio: ["pipe", "pipe", "pipe"] }).toString();
-    if (!/Verify return code: 0 \(ok\)/.test(said)) throw new Error(`the node's certificate is not of the CA ${ca}`);
-    const pem = /-----BEGIN CERTIFICATE-----[\s\S]*?-----END CERTIFICATE-----/.exec(said)[0];
-    const key = execFileSync("openssl", ["x509", "-pubkey", "-noout"], { input: pem });
-    const der = execFileSync("openssl", ["pkey", "-pubin", "-outform", "der"], { input: key });
+    // (Checked by node's own TLS, against that CA alone and for the name asked: the `openssl` of macOS is
+    // LibreSSL, whose s_client has no -verify_hostname.)
+    const der = await new Promise((resolve, reject) => {
+        const socket = tls.connect({ host: "127.0.0.1", port: Number(port), servername: `home.${name}`, ca: fs.readFileSync(ca) }, () => {
+            const key = socket.getPeerX509Certificate().publicKey.export({ type: "spki", format: "der" });
+            socket.end();
+            resolve(key);
+        });
+        socket.on("error", (e) => reject(new Error(`the node's certificate is not of the CA ${ca} for home.${name}: ${e.message}`)));
+    });
     return [`--ignore-certificate-errors-spki-list=${createHash("sha256").update(der).digest("base64")}`, `--host-resolver-rules=MAP ${name} 127.0.0.1, MAP *.${name} 127.0.0.1, MAP * ~NOTFOUND, EXCLUDE 127.0.0.1`];
 };
-export const browser = await chromium.launch({ executablePath: exe, headless: true, args: ["--disable-features=LocalNetworkAccessChecks", ...pinned()] });
+export const browser = await chromium.launch({ executablePath: exe, headless: true, args: ["--disable-features=LocalNetworkAccessChecks", ...(await pinned())] });
 export const T = 60000;
 
 /**
@@ -218,6 +248,11 @@ export const carryOn = async (p, name, until, ms = 90000, to) => {
             switched++;
             did.push(`pressed "Switch to ${name}"`);
             await page.waitForTimeout(600);
+        } else if (sup && !started && (await visible('#view-welcome:not([hidden]) #start-new[data-state="closed"] #start-said'))) {
+            // THIS NODE MAKES NO NEW ACCOUNT, and its sign-in page says so: there is no "Create an account" to wait
+            // for. The round ends here, with the page's own words (a walk that holds them: visitor.mjs).
+            const words = (await page.locator("#start-said").innerText()).trim();
+            throw Object.assign(new Error(`sign-up is closed on this node; its sign-in page says: "${words}"`), { signUpClosed: true, words });
         } else if (!started && !signup && (await visible("#view-welcome:not([hidden]) #start-providers button"))) {
             await page.click("#start-providers button >> nth=0");
             started = true;
