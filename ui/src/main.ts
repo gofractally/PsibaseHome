@@ -2160,6 +2160,14 @@ const readRoles = () => {
  * until it has, nothing an app sends goes out (the frame signs nothing for a page the dock says is in a role).
  */
 const ROLE_KEY = (account: string) => `psibase-home-role:${account}`;
+/** The person signs out: the role they were in is not kept for the next one who logs in as them in this tab. */
+const forgetKeptRole = () => {
+    try {
+        if (who) sessionStorage.removeItem(ROLE_KEY(who));
+    } catch {
+        // No such storage: nothing was kept.
+    }
+};
 const keepRole = () => {
     if (!who) return;
     try {
@@ -2973,6 +2981,8 @@ document.addEventListener("click", (event) => {
             endWelcome();
             return show(KEYS_APP, undefined, true);
         case "sign-out":
+            // (The role the person was in is left with them: the next log-in in this tab starts as the person.)
+            forgetKeptRole();
             // (Nothing of a link is kept for whoever is here next.)
             forgetFragment(tabKeeper());
             return void account.signOut();
