@@ -22,13 +22,9 @@
 /** What the invite gave the account, as the service writes the amounts, with the token's name. */
 import { throughHome } from "./asks";
 
-/**
- * `fromHost`: a HOST's sign-up made the invite, not a person (the invite's record). `inviter` is then the account
- * that host signs people up as: nobody to name to the newcomer, and no favor came of it.
- */
-export type Invited = { inviter: string; fuel: string; gift: string; favor: string; fromHost: boolean };
+export type Invited = { inviter: string; fuel: string; gift: string; favor: string };
 
-type Record = { state: string; inviter: string; fuel: string; gift: string; favor: string; favorSymbol: string; label: string; fromHost?: boolean };
+type Record = { state: string; inviter: string; fuel: string; gift: string; favor: string; favorSymbol: string; label: string };
 
 const ACCOUNT = /^[a-z][a-z0-9-]{0,17}$/;
 /** "100.0000" of "PSI": "100 PSI". Nothing: "". */
@@ -53,7 +49,7 @@ export const invitedBy = async (inviter: string | null | undefined, id: string |
             fetch(address, {
                 method: "POST",
                 headers: { "Content-Type": "application/graphql" },
-                body: `{ giftInvite(id: ${number}) { state inviter fuel gift favor favorSymbol label fromHost } }`,
+                body: `{ giftInvite(id: ${number}) { state inviter fuel gift favor favorSymbol label } }`,
                 cache: "no-store",
             }),
             made(number),
@@ -61,7 +57,7 @@ export const invitedBy = async (inviter: string | null | undefined, id: string |
         if (!reply.ok) return undefined;
         const record = ((await reply.json()) as { data?: { giftInvite?: Record | null } }).data?.giftInvite;
         if (!bornOut(record, mine, inviter, account)) return undefined;
-        return { inviter, fuel: amountOf(record.fuel, record.label), gift: amountOf(record.gift, record.label), favor: amountOf(record.favor, record.favorSymbol), fromHost: record.fromHost === true };
+        return { inviter, fuel: amountOf(record.fuel, record.label), gift: amountOf(record.gift, record.label), favor: amountOf(record.favor, record.favorSymbol) };
     } catch {
         return undefined;
     }

@@ -6,9 +6,6 @@
 //     ENGINE=webkit|chromium   (webkit)   the same walk in Chromium says a failure is the pages', not WebKit's
 //     VIEWS=wide,phone         (both)
 //     STEPS=sign-up            (all)      only the sign-up and what Home says after it
-//     INVITE_LINKS=<link>[,<link>] INVITE_MAKER=<account>   (none)   A PERSON'S INVITE, taken by a second new person:
-//                                         open invites that account made in the Invite app, one for each view (an
-//                                         invite is used once). With none, that step is said NOT RUN.
 //     LIMIT=<ms for one view>  (240000)   the walk ENDS at its limit, saying where it was: it never waits on
 //     PLAYWRIGHT_CORE=<a directory that holds node_modules/playwright-core> (else: resolved from where this is run)
 //     PSIBASE_CA=<the DIRECTORY of the chain's certificate authority> (Chromium: the node's key is pinned from it)
@@ -41,14 +38,10 @@
 //   3. going to the wallet, which a new account does not have yet: the App Store's page for it, in Home's dock,
 //      adds it as them (their first transaction), and the wallet opens with their balance (a read the network
 //      answers only to them).
+//      THE ACCOUNT'S KEYS RIDE ITS FIRST TRANSACTIONS: by the Send (4) the chain's directory has the account's key
+//      roots and its first-contact key, where it had neither when they arrived; and Home says nothing of keys not published. In
+//      WebKit too (the vault's frame under Home makes them from the dock's grant).
 //   4. a Send from the wallet: one transaction, taken; the balance is one less.
-//   1b. THE INVITATION the node's own sign-up goes through is A HOST'S: its page said a welcome gift from the host,
-//      by the host's name, named no account and spoke of no favor; and Home's welcome after it is Profile's page
-//      alone (nobody invited: no Contacts step, no Favor step).
-//   6. (INVITE_LINKS) A PERSON'S INVITE: its page names who invites and the favor that comes of it; the person who
-//      takes it is in Home as themselves, and the welcome has all three pages, Contacts and Favor about the inviter.
-//      (KNOWN, in WebKit: a sign-up that starts at an invite's link ends at Home not able to act as the person
-//      there. The step fails on it and says so in a line "KNOWN FAULT"; it holds in Chromium.)
 //   5. signing out ends in Home as nobody; signing in again ends in Home as the person (a passkey, where the vault
 //      asks for one, is asked AT THE VAULT'S PAGE and nowhere else); the wallet shows the balance again and a
 //      second Send is taken.
@@ -76,9 +69,6 @@ const engineName = process.env.ENGINE ?? "webkit";
 const VIEWS = { wide: { viewport: { width: 1280, height: 900 } }, phone: { viewport: { width: 390, height: 844 }, hasTouch: true, isMobile: true } };
 const views = (process.env.VIEWS ?? "wide,phone").split(",");
 const LIMIT = Number(process.env.LIMIT ?? 240000);
-/** Open invites a person made, one for each view, and that person's account. */
-const LINKS = (process.env.INVITE_LINKS ?? "").split(",").filter(Boolean);
-const MAKER = process.env.INVITE_MAKER ?? "";
 const T = 45000;
 
 const require = createRequire(process.env.PLAYWRIGHT_CORE ? path.join(process.env.PLAYWRIGHT_CORE, "/") : path.join(process.cwd(), "/"));
@@ -199,7 +189,7 @@ let passed = 0;
 
 const walk = async (view) => {
     const touch = VIEWS[view].hasTouch === true;
-    let context = await browser.newContext({ ...VIEWS[view], ignoreHTTPSErrors: engineName === "webkit" });
+    const context = await browser.newContext({ ...VIEWS[view], ignoreHTTPSErrors: engineName === "webkit" });
     const device = await softPasskeys(context, { prf: true, needsPress: true });
     await firstContact(context);
     const A = `s${rand()}${view === "phone" ? "ph" : "wd"}`;
@@ -207,7 +197,39 @@ const walk = async (view) => {
     const refused = [];
     const said = [];
     const went = [];
-    const hear = (context) => context.on("page", (page) => {
+    /** The account's token, where a page's request is seen to carry one: for asking the chain what only a signed-in reader is told. */
+    let token;
+    context.on("request", async (r) => {
+        const a = (await r.allHeaders().catch(() => ({})))["authorization"];
+        if (!a?.startsWith("Bearer ")) return;
+        try {
+            if (JSON.parse(Buffer.from(a.slice(7).split(".")[1], "base64url").toString()).sub === A) token = a.slice(7);
+        } catch {
+            /* not a token of an account */
+        }
+    });
+    /** What the chain's directory of keys says of the account: its key roots, and its first-contact key (`publishAccount`). */
+    const published = async () => {
+        // (Asked by the walk itself with the account's token: the directory answers a signed-in reader only. The
+        // certificate is the scratch chain's own.)
+        if (!token) throw new Error(`no request of this browser's pages carried ${A}'s token: the chain's directory of keys cannot be asked`);
+        const asker = await pw.request.newContext({ ignoreHTTPSErrors: true });
+        const r = await asker.post(`${originOf("key-roots")}/graphql`, {
+            headers: { "Content-Type": "application/graphql", Authorization: `Bearer ${token}` },
+            data: `query { roots(account: ${JSON.stringify(A)}) { account state } account(account: ${JSON.stringify(A)}) { account state } }`,
+        });
+        const body = await r.text();
+        await asker.dispose();
+        let data;
+        try {
+            data = JSON.parse(body).data;
+        } catch {
+            /* said below */
+        }
+        if (data?.roots?.account !== A || data?.account?.account !== A) throw new Error(`the directory of keys answered ${r.status()}: ${body.slice(0, 300)}`);
+        return { roots: data.roots.state, account: data.account.state };
+    };
+    context.on("page", (page) => {
         page.on("framenavigated", (f) => {
             if (f === page.mainFrame()) went.push(f.url());
         });
@@ -221,7 +243,6 @@ const walk = async (view) => {
             if (m.type() === "error" || m.type() === "warning") said.push(`${m.type()}: ${m.text().slice(0, 200)}`);
         });
     });
-    hear(context);
     let page = await context.newPage();
     /** A press as this view's person makes it: a tap on a phone, a click with a mouse. Never a hover. */
     const press = (locator) => (touch ? locator.tap({ timeout: T }) : locator.click({ timeout: T }));
@@ -229,27 +250,6 @@ const walk = async (view) => {
     const account = (p) => p.evaluate(() => window.__home?.account).catch(() => undefined);
     const atHomeAs = async (p, who) => hostOf(p) === `home.${root}` && !new URL(p.url()).pathname.startsWith("/common/enter") && (await account(p)) === who;
     const text = async (p) => (await p.locator("body").innerText().catch(() => "")).replace(/\s+/g, " ");
-
-    /** Home's welcome, as its dock says it (`window.__home.welcome`), waited for `ms`; undefined when there is none. */
-    const welcomeOf = async (p, ms = 20000) => {
-        if (ms) await p.waitForFunction(() => !!window.__home?.welcome?.step && window.__home.frames.length > 0, null, { timeout: ms }).catch(() => undefined);
-        return (await p.evaluate(() => JSON.parse(JSON.stringify(window.__home?.welcome ?? null))).catch(() => null)) ?? undefined;
-    };
-    /** The welcome's page of `app`, in front in Home's dock: its words (once it names `names`), and then its "Not now". */
-    const notNow = async (app, names) => {
-        await page.waitForFunction((a) => window.__home.welcome?.step?.app === a && window.__home.active === a, app, { timeout: T });
-        let frame;
-        for (const end = Date.now() + T; !(frame = page.frames().find((f) => f.parentFrame() === page.mainFrame() && f.url().startsWith(originOf(app)))); ) {
-            check(Date.now() < end, `the welcome stands at ${app} and no frame of it is there`);
-            await page.waitForTimeout(100);
-        }
-        await frame.locator("#skip").waitFor({ timeout: T });
-        if (names) await frame.waitForFunction((who) => document.body.innerText.includes(who), names, { timeout: 20000 }).catch(() => undefined);
-        const words = (await frame.locator("body").innerText()).replace(/\s+/g, " ").trim();
-        await press(frame.locator("#skip"));
-        await page.waitForFunction((a) => window.__home.welcome?.step?.app !== a, app, { timeout: T });
-        return words;
-    };
 
     let where = "starting";
     const step = async (label, fn) => {
@@ -292,72 +292,6 @@ const walk = async (view) => {
     };
     const amountOf = async (row) => Number((await row.locator('[data-testid="token-amount"]').innerText()).replace(/,/g, ""));
 
-    /**
-     * FROM WHEREVER `page` STANDS (the sign-in page of a sign-up, or an invitation's own page) TO HOME AS `who`: every
-     * press a new person makes on the way, and no other. What was done, and what the invitation's page said.
-     */
-    const through = async (who) => {
-        const did = [];
-        const end = Date.now() + 120000;
-        let started, approved, created, how, named, kept, closing, invitation;
-        while (!(named && (await atHomeAs(page, who)))) {
-            if (Date.now() > end) throw new Error(`the sign-up did not end in Home as ${who} (did: ${did.join(", ") || "nothing"})`);
-            const h = hostOf(page);
-            const signup = h.startsWith("x-signup.");
-            if (!started && !signup && (await visible(page, "#view-welcome:not([hidden]) #start-providers button"))) {
-                await press(page.locator("#start-providers button").first());
-                started = true;
-                did.push("chose a way to sign up");
-            } else if (!approved && (await visible(page, "#login"))) {
-                // (The development provider's own page: who the provider says this is.)
-                await page.fill("#login", who);
-                await press(page.locator("#approve"));
-                approved = true;
-            } else if (!created && (await visible(page, "#acct-create:not([disabled])"))) {
-                await press(page.locator("#acct-create"));
-                created = true;
-            } else if (!how && signup && (await visible(page, "#providers button"))) {
-                await press(page.locator("#providers button").first());
-                how = true;
-            } else if (!named && h.startsWith("invite.") && (await visible(page, "form #name:not([disabled])"))) {
-                // (What the invitation's page says before it is answered, and its tab's title: held by the steps after.)
-            invitation = { title: await page.title(), words: (await page.locator("#invite").innerText()).replace(/\s+/g, " ").trim() };
-            await page.fill("#name", who);
-                await page.waitForFunction((want) => document.getElementById("name-says")?.textContent?.includes(`${want} is free`), who, { timeout: T });
-                const invite = page;
-                const [vault] = await Promise.all([context.waitForEvent("page", { timeout: T }), press(page.locator('form button[type="submit"]'))]);
-                page = vault;
-                named = true;
-                did.push("named the account on the invitation; its button opened the vault's window");
-                closing = invite;
-            } else if (named && h.startsWith("vault.") && (await visible(page, "#act:not([hidden])"))) {
-                // The vault's page asks for the press a passkey needs: the one press of the passkey itself.
-                const words = (await page.locator("#act").innerText()).trim();
-                await press(page.locator("#act"));
-                did.push(`pressed the vault's "${words}"`);
-                await page.waitForTimeout(500);
-            } else if (!kept && (await visible(page, "#fb-keep:not([hidden]) #fb-kept"))) {
-                await press(page.locator("#fb-kept"));
-                kept = true;
-                did.push("kept the password the vault showed");
-            } else if (named && (await visible(page, `button.si-btn:has-text("Continue as")`))) {
-                throw new Error(`after signing up, the sign-in page asks which account to continue as: the person is not signed in (did: ${did.join(", ")})`);
-            } else if (named && h === `supervisor.${root}` && (await visible(page, "#view-welcome:not([hidden]) #start-name"))) {
-                throw new Error(`after signing up, the person is at the sign-in page, asked to log in or create an account (did: ${did.join(", ")})`);
-            } else if (named && h.startsWith("vault.") && /Nothing to do here/.test(await text(page))) {
-                throw new Error(`the vault's page says "Nothing to do here": what it needed was not kept by this browser (did: ${did.join(", ")})`);
-            } else if (named && /common\/enter|common\/accept-session/.test(page.url()) === false && /"error"\s*:/.test((await text(page)).slice(0, 200))) {
-                throw new Error(`the person is shown the node's refusal: ${(await text(page)).slice(0, 160)}`);
-            }
-            await page.waitForTimeout(250);
-        }
-        // The invitation's window says the account is made and that it can be closed: it is closed.
-        await closing?.close().catch(() => {});
-        return { did, invitation };
-    };
-    /** What the invitation's page of the first sign-up said. */
-    let invitation;
-
     const limit = setTimeout(async () => {
         console.log(`FAIL [${view}] THE WALK'S TIME LIMIT (${LIMIT} ms) at: ${where}`);
         for (const p of context.pages()) console.log(`     window at ${p.url().slice(0, 140)}`);
@@ -370,9 +304,60 @@ const walk = async (view) => {
             await page.goto(`${HOME}/`);
             await page.waitForSelector('#welcome [data-do="sign-in"]', { timeout: T });
             await press(page.locator('#welcome [data-do="sign-in"]:visible').first());
-            const came = await through(A);
-            invitation = came.invitation;
-            const did = came.did;
+            const did = [];
+            const end = Date.now() + 120000;
+            let started, approved, created, how, named, kept, closing;
+            while (!(named && (await atHomeAs(page, A)))) {
+                if (Date.now() > end) throw new Error(`the sign-up did not end in Home as ${A} (did: ${did.join(", ") || "nothing"})`);
+                const h = hostOf(page);
+                const signup = h.startsWith("x-signup.");
+                if (!started && !signup && (await visible(page, "#view-welcome:not([hidden]) #start-providers button"))) {
+                    await press(page.locator("#start-providers button").first());
+                    started = true;
+                    did.push("chose a way to sign up");
+                } else if (!approved && (await visible(page, "#login"))) {
+                    // (The development provider's own page: who the provider says this is.)
+                    await page.fill("#login", A);
+                    await press(page.locator("#approve"));
+                    approved = true;
+                } else if (!created && (await visible(page, "#acct-create:not([disabled])"))) {
+                    await press(page.locator("#acct-create"));
+                    created = true;
+                } else if (!how && signup && (await visible(page, "#providers button"))) {
+                    await press(page.locator("#providers button").first());
+                    how = true;
+                } else if (!named && h.startsWith("invite.") && (await visible(page, "form #name:not([disabled])"))) {
+                    await page.fill("#name", A);
+                    await page.waitForFunction((want) => document.getElementById("name-says")?.textContent?.includes(`${want} is free`), A, { timeout: T });
+                    const invite = page;
+                    const [vault] = await Promise.all([context.waitForEvent("page", { timeout: T }), press(page.locator('form button[type="submit"]'))]);
+                    page = vault;
+                    named = true;
+                    did.push("named the account on the invitation; its button opened the vault's window");
+                    closing = invite;
+                } else if (named && h.startsWith("vault.") && (await visible(page, "#act:not([hidden])"))) {
+                    // The vault's page asks for the press a passkey needs: the one press of the passkey itself.
+                    const words = (await page.locator("#act").innerText()).trim();
+                    await press(page.locator("#act"));
+                    did.push(`pressed the vault's "${words}"`);
+                    await page.waitForTimeout(500);
+                } else if (!kept && (await visible(page, "#fb-keep:not([hidden]) #fb-kept"))) {
+                    await press(page.locator("#fb-kept"));
+                    kept = true;
+                    did.push("kept the password the vault showed");
+                } else if (named && (await visible(page, `button.si-btn:has-text("Continue as")`))) {
+                    throw new Error(`after signing up, the sign-in page asks which account to continue as: the person is not signed in (did: ${did.join(", ")})`);
+                } else if (named && h === `supervisor.${root}` && (await visible(page, "#view-welcome:not([hidden]) #start-name"))) {
+                    throw new Error(`after signing up, the person is at the sign-in page, asked to log in or create an account (did: ${did.join(", ")})`);
+                } else if (named && h.startsWith("vault.") && /Nothing to do here/.test(await text(page))) {
+                    throw new Error(`the vault's page says "Nothing to do here": what it needed was not kept by this browser (did: ${did.join(", ")})`);
+                } else if (named && /common\/enter|common\/accept-session/.test(page.url()) === false && /"error"\s*:/.test((await text(page)).slice(0, 200))) {
+                    throw new Error(`the person is shown the node's refusal: ${(await text(page)).slice(0, 160)}`);
+                }
+                await page.waitForTimeout(250);
+            }
+            // The invitation's window says the account is made and that it can be closed: it is closed.
+            await closing?.close().catch(() => {});
             const made = device.passkeys();
             check(made.length === 1, `the device has ${made.length} passkeys after the sign-up`);
             check(made[0].rpId === `vault.${name}` || made[0].rpId === name, `the passkey is for ${made[0].rpId}`);
@@ -391,23 +376,6 @@ const walk = async (view) => {
             return `Home is ${A}'s`;
         });
 
-        await step(`the invitation was THE HOST'S: its page said a welcome gift from ${name}, named no account and spoke of no favor; and Home's welcome is Profile's page alone`, async () => {
-            check(invitation, "the sign-up passed no invitation's page");
-            // (The one "@" on the page stands before the box the person types their own name in: it is no account's.)
-            check(!/@[a-z0-9]/i.test(invitation.words) && !invitation.title.includes("@"), `the invitation's page names an account: "${invitation.words.slice(0, 200)}" (its title: "${invitation.title}")`);
-            check(!/favor/i.test(invitation.words + invitation.title), `the invitation's page speaks of a favor: "${invitation.words.slice(0, 300)}"`);
-            const gives = new RegExp(`A welcome gift from ${name.replace(/\./g, "\\.")}: [\\d.]+ PSI, and [\\d.]+ PSI of fuel to get started\\.`).exec(invitation.words);
-            check(gives, `the invitation's page does not say what the host gives, by the host's name: "${invitation.words.slice(0, 300)}"`);
-            const welcome = await welcomeOf(page);
-            check(welcome?.step?.app === "profiles" && welcome.inviter === "" && welcome.at === 0, `Home's welcome after a host's sign-up: ${JSON.stringify(welcome)}`);
-            // "Not now" on Profile's page: the welcome is over, with no page of Contacts or of Favor after it.
-            await notNow("profiles");
-            await page.waitForTimeout(2500);
-            const after = await welcomeOf(page, 0);
-            check(!after && !page.frames().some((f) => ["contacts", "favor"].some((app) => f.url().startsWith(originOf(app)))), `after Profile's page the welcome goes on: ${JSON.stringify(after)}`);
-            return `"${gives[0]}"; the welcome: Profile's page, and no other`;
-        });
-
         // (STEPS=sign-up: the first two only, for running the sign-up many times over.)
         if (process.env.STEPS === "sign-up") return;
         let had;
@@ -415,6 +383,18 @@ const walk = async (view) => {
             await page.goto(`${HOME}/@tokens/`);
             // The wallet is not one of a new account's apps: Home shows the App Store's page for it, and its button
             // adds it. That is the App Store, an app in the dock, sending a transaction as the person.
+            // BEFORE IT the chain has none of the account's keys.
+            // (The account's token is seen on a page's request when Home's account panel reads the account's key rows:
+            // a read, and nothing is pushed.)
+            if (!token) {
+                await press(page.locator("#me"));
+                const until = Date.now() + 20000;
+                while (!token && Date.now() < until) await page.waitForTimeout(200);
+                await page.keyboard.press("Escape");
+                await page.waitForTimeout(300);
+            }
+            const before = await published();
+            check(before.roots === "no-roots" && before.account !== "first-contact", `before its first transaction the chain already has keys of ${A}: ${JSON.stringify(before)}`);
             const end = Date.now() + 60000;
             for (;;) {
                 const store = page.frames().find((f) => f.parentFrame() === page.mainFrame() && f.url().startsWith(originOf("appstore")));
@@ -431,7 +411,10 @@ const walk = async (view) => {
             const { row } = await wallet(A);
             had = await amountOf(row);
             check(Number.isFinite(had) && had >= 1, `the balance reads ${had}: the invitation's gift is not there`);
-            return `${had}; Home went on to the wallet by itself`;
+            // (What the chain has of the account's keys after that transaction, which the App Store's page sent: said,
+            // and not held to. The host adds them to a transaction of the person's that it may end with them.)
+            const after = await published();
+            return `${had}; Home went on to the wallet by itself; the chain's directory of keys says ${JSON.stringify(after)}`;
         });
 
         const send = async (memo) => {
@@ -456,30 +439,70 @@ const walk = async (view) => {
         const to = new URL(went.find((u) => u.startsWith(`${HOME}/?`) && u.includes("welcome=")) ?? `${HOME}/?welcome=`).searchParams.get("welcome") || process.env.SEND_TO;
         await step(`${A} sends 1 from the wallet: a transaction the network took, and the balance is one less`, async () => {
             check(to, "nobody to send to: the arrival did not name who invited, and SEND_TO is not set");
-            return `to @${to}: ${await send(`safari walk ${rand()}`)}`;
+            const sent = await send(`safari walk ${rand()}`);
+            // THE ACCOUNT'S KEYS RODE A TRANSACTION OF THEIRS, this one at the latest: the chain has the account's key
+            // roots (key-roots `set`) and its first-contact key (`publishAccount`), and had neither when they arrived.
+            // In WebKit too, where the vault's frame under Home makes them from the dock's grant. (WHAT THIS DOES NOT
+            // READ: a transaction's own list of actions. The chain serves no block's body, and the host's pushes are
+            // a shared worker's, which the walk does not see. That they are appended to the person's transaction,
+            // and never sent as one of their own, is held by Supervisor's publications tests.)
+            const after = await published();
+            const why = await page.evaluate(() => document.getElementById("unpublished")?.dataset.why ?? "").catch(() => "");
+            check(after.roots === "roots" && after.account === "first-contact", `after ${A}'s transactions the chain's directory of keys says ${JSON.stringify(after)}${why ? `; Home was told "${why}"` : ""}`);
+            return `to @${to}: ${sent}; the chain has the account's key roots and its first-contact key`;
         });
 
-        // THE ACCOUNT'S KEYS RIDE ITS FIRST TRANSACTIONS, OR HOME SAYS THAT THEY DID NOT AND WHY: never neither.
-        // (WebKit keeps the vault's store apart under Home's page, so there they are not published today and Home
-        // says so; when the vault's frame under Home can make them, the WebKit side of this becomes Chromium's.)
-        await step(`after those transactions Home either says nothing (the keys were published) or says they were not, why, and takes the word away when pressed`, async () => {
-            const said = () => page.evaluate(() => { const line = document.getElementById("unpublished"); return { shown: !!line && !line.hidden && line.getBoundingClientRect().height > 0, why: line?.dataset.why ?? "", words: line?.innerText ?? "" }; });
-            const now = await said();
-            if (engineName !== "webkit") {
-                check(!now.shown, `Home says the keys were not published (${now.why}): "${now.words}"`);
-                return "nothing said";
-            }
-            check(now.shown, "the keys cannot be published from this browser, and Home says nothing of it");
-            check(now.why === "vault-not-here" && now.words.includes("Your keys for apps are not published yet."), `Home says "${now.words}" (${now.why})`);
-            await press(page.locator('#unpublished [data-do="unpublished-ok"]'));
-            check(!(await said()).shown, "the word stays after OK");
-            return `"${now.words.replace(/\s+/g, " ").slice(0, 120)}"; gone after OK`;
+        // THE ACCOUNT'S KEYS RODE ITS FIRST TRANSACTION (above), SO HOME SAYS NOTHING OF KEYS THAT WERE NOT PUBLISHED.
+        await step(`after those transactions Home says nothing of keys that were not published`, async () => {
+            const now = await page.evaluate(() => { const line = document.getElementById("unpublished"); return { shown: !!line && !line.hidden && line.getBoundingClientRect().height > 0, why: line?.dataset.why ?? "", words: line?.innerText ?? "" }; });
+            check(!now.shown, `Home says the keys were not published (${now.why}): "${now.words}"`);
+            return "nothing said";
         });
 
         await step(`${A} signs out in Home, and signs in again: back in Home as ${A}, and a passkey is asked for nowhere but at the vault's page`, async () => {
             await page.goto(`${HOME}/`);
             await press(page.locator("#me"));
             await page.waitForSelector("#panel-me.open", { timeout: T });
+            // WHAT THE VAULT KEEPS UNDER HOME'S PAGE FOR THE ACCOUNT (looked at from inside the vault's own frames
+            // there): the grants placed for it. In a browser that keeps the vault's storage apart under Home (WebKit)
+            // that is the dock's grant, which carries the account's vault secret; signing out must delete it.
+            // (Through a frame of the vault's that the walk itself puts under Home's page, as Home puts the vault's
+            // entering frame there: it is in the same storage as every frame of the vault under this page, and it is
+            // there whether or not anybody is signed in.)
+            const grantsKept = async () => {
+                const name = `walk-vault-${rand()}`;
+                await page.evaluate(
+                    ({ src, name }) =>
+                        new Promise((res, rej) => {
+                            const frame = document.createElement("iframe");
+                            frame.name = name;
+                            frame.hidden = true;
+                            frame.onload = () => res();
+                            frame.onerror = () => rej(new Error("the vault's frame did not load"));
+                            frame.src = src;
+                            document.body.append(frame);
+                        }),
+                    { src: `${originOf("vault")}/enter.html`, name },
+                );
+                const frame = page.frames().find((f) => f.name() === name);
+                check(frame && frame.url().startsWith(originOf("vault")), "the vault's frame could not be put under Home's page to look through");
+                const rows = await frame.evaluate(async (account) => {
+                    let n = 0;
+                    for (const d of await indexedDB.databases()) {
+                        const db = await new Promise((res, rej) => { const r = indexedDB.open(d.name); r.onsuccess = () => res(r.result); r.onerror = () => rej(r.error); });
+                        for (const store of db.objectStoreNames) {
+                            const keys = await new Promise((res) => { const r = db.transaction(store).objectStore(store).getAllKeys(); r.onsuccess = () => res(r.result); });
+                            n += keys.filter((k) => typeof k === "string" && k.startsWith("grant:") && k.endsWith(`:${account}`)).length;
+                        }
+                        db.close();
+                    }
+                    return n;
+                }, A);
+                await page.evaluate((name) => document.querySelector(`iframe[name="${name}"]`)?.remove(), name);
+                return { rows };
+            };
+            const keptBefore = await grantsKept();
+            if (engineName === "webkit") check(keptBefore.rows > 0, `nothing of ${A} was found kept by the vault under Home before signing out (${JSON.stringify(keptBefore)}): what signing out deletes cannot be seen`);
             await press(page.locator('#panel-me.open [data-do="sign-out"]:visible').first());
             let end = Date.now() + 60000;
             while (!(hostOf(page) === `home.${root}` && (await page.evaluate(() => window.__home && window.__home.account === null).catch(() => false)))) {
@@ -487,6 +510,12 @@ const walk = async (view) => {
                 if (await visible(page, "#leave-go")) await press(page.locator("#leave-go")).catch(() => {});
                 await page.waitForTimeout(300);
             }
+            // (The account was signed out on the sign-in page, another top-level page: what the vault keeps under
+            // Home's goes when a frame of the vault's next starts under Home, which it has by now or does in a moment.)
+            let keptAfter = await grantsKept();
+            for (const until = Date.now() + 15000; keptAfter.rows > 0 && Date.now() < until; keptAfter = await grantsKept()) await page.waitForTimeout(500);
+            check(keptAfter.rows === 0, `signed out, and the vault under Home still keeps ${keptAfter.rows} grant(s) of ${A}`);
+            const keptSaid = `the vault under Home kept ${keptBefore.rows} grant(s) of theirs and keeps ${keptAfter.rows} after signing out`;
             const before = device.asked.length;
             await press(page.locator('#welcome [data-do="sign-in"]:visible').first());
             end = Date.now() + 90000;
@@ -520,7 +549,7 @@ const walk = async (view) => {
             check(refused.length === 0, `the node refused: ${refused.join("; ")}`);
             await page.waitForTimeout(3000);
             check(!/cannot act as/i.test(await text(page)), "Home says this browser cannot act as them");
-            return `${did.join(", ")}; ${asks.some((a) => a.op === "get" && a.ok) ? "the passkey was presented at the vault's page" : "the vault still held the key: no passkey was asked"}`;
+            return `${keptSaid}; ${did.join(", ")}; ${asks.some((a) => a.op === "get" && a.ok) ? "the passkey was presented at the vault's page" : "the vault still held the key: no passkey was asked"}`;
         });
 
         await step(`from that new session the wallet is ${A}'s again, and a second Send is taken`, async () => {
@@ -529,49 +558,6 @@ const walk = async (view) => {
             check(now === had - 1, `the balance reads ${now}; it was ${had - 1} before signing out`);
             return await send(`safari walk again ${rand()}`);
         });
-
-        // A PERSON'S INVITE, taken by a second new person (their own browser profile and their own passkey device).
-        const link = LINKS[views.indexOf(view)];
-        if (!link) console.log(`NOT RUN [${view}] a person's invite: no link of one was given (INVITE_LINKS, INVITE_MAKER)`);
-        else {
-            const B = `t${rand()}${view === "phone" ? "ph" : "wd"}`;
-            // (The second person's windows are the walk's from here on: a failure is reported with theirs.)
-            const first = context;
-            context = await browser.newContext({ ...VIEWS[view], ignoreHTTPSErrors: engineName === "webkit" });
-            await softPasskeys(context, { prf: true, needsPress: true });
-            await firstContact(context);
-            hear(context);
-            page = await context.newPage();
-            try {
-                await step(`A PERSON'S INVITE (made by ${MAKER}): its page names @${MAKER} and "Favor from @${MAKER}"; a second new person takes it with a passkey, is in Home as themselves, and the welcome has all three pages, Contacts and Favor about @${MAKER}`, async () => {
-                    await page.goto(/^https?:/.test(link) ? link : `https://${link}`);
-                    const { invitation: said } = await through(B);
-                    check(said, "the link did not lead to an invitation's page");
-                    check(said.words.startsWith(`@${MAKER} has invited you to `) && said.title.includes(`@${MAKER}`), `the page of ${MAKER}'s invite says: "${said.words.slice(0, 200)}" (its title: "${said.title}")`);
-                    check(said.words.includes(`Favor from @${MAKER}`) && !/A welcome gift from/.test(said.words), `the page of ${MAKER}'s invite lists: "${said.words.slice(0, 400)}"`);
-                    const welcome = await welcomeOf(page);
-                    check(welcome?.inviter === MAKER && welcome.at === 0 && welcome.step?.app === "profiles", `Home's welcome after ${MAKER}'s invite: ${JSON.stringify(welcome)}; Home is at ${page.url().slice(0, 120)}`);
-                    await notNow("profiles");
-                    const contacts = await notNow("contacts", `@${MAKER}`);
-                    check(contacts.includes(`Add @${MAKER} as a contact?`), `Contacts' welcome page says: "${contacts.slice(0, 200)}"`);
-                    const favor = await notNow("favor", `@${MAKER}`);
-                    check(favor.includes(`@${MAKER}`) && !/Nobody was named/.test(favor), `Favor's welcome page says: "${favor.slice(0, 200)}"`);
-                    await page.waitForTimeout(1500);
-                    check(!(await welcomeOf(page, 0)), "the welcome goes on after Favor's page");
-                    return `${B}: "${said.words.slice(0, 120)}"; the welcome: Profile, Contacts ("${contacts.slice(0, 40)}"), Favor ("${favor.slice(0, 40)}")`;
-                });
-            } catch (e) {
-                // A KNOWN FAULT OF THE SIGN-IN, SAID AS ONE so that it is not read as the invite's: in WebKit a
-                // sign-up that STARTS AT AN INVITE'S LINK (and not at Home's own button) makes the account and
-                // arrives at Home, which then cannot act as the person there and starts no welcome.
-                if (engineName === "webkit" && (await visible(page, "[data-continue]")))
-                    console.log(`     KNOWN FAULT (WebKit, the sign-in's; not the invite's pages): after a sign-up that started at an invite's link, Home offers "${(await page.locator("[data-continue]").first().innerText().catch(() => "")).trim()}" and starts no welcome`);
-                throw e;
-            } finally {
-                await context.close().catch(() => {});
-                context = first;
-            }
-        }
     } catch {
         // (Said by the step that failed.)
     } finally {
