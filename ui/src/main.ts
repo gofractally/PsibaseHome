@@ -49,7 +49,7 @@ import { type Appearance, type Settings, DOCK_APP, account, keepPreferences, ope
 
 import { askUntilAnswered, unreachedWords, nextWait } from "./reach";
 import { type Carried, accountControl, knownWho, welcomeShown, askRuling, askedOnce, helloTo, askingWords, atListing, blockWords, carriedWords, unpublishedWords, holdsPresses, keptPlace, mayFrame, mayGoOn, namedApp, outsideWords, refusedForNotInstalled, refusedWords, visitorWords, waitsForStore, STORE_ASKS, strayWords } from "./arrive";
-import { type Entered, type Relay, proposedWords,  roleWordFor, sendHold, roleLeftWords, confirmDown, saysUnread, cantConfirmWords, readThrough, askTillAnswered, oneAnswer, stackOnStart, stackFor, notEnteredWords, type RoleNote, roleNoteOf, roleNoteAfter, sendAfterConfirm, MEMBERS_CHANGED, shownAccount, afterRemoval, appSession, barOf, billedWords, entered, inUse, levelOf, LEVEL_NAME, keysToSign, mayHandWhole, parentOf, pathWords, relayAnswer, relayBack, relayOn, relaySends, relayStart, returnedTo, stripOf, viewRefusal, roleRowWords, settingsSlot } from "./roles-core";
+import { type Entered, type Relay, proposedWords,  roleWordFor, sendHold, roleLeftWords, confirmDown, saysUnread, cantConfirmWords, readThrough, askTillAnswered, oneAnswer, rolesAsked, rolesDrawn, ROLES_AGAIN, stackOnStart, stackFor, notEnteredWords, type RoleNote, roleNoteOf, roleNoteAfter, sendAfterConfirm, MEMBERS_CHANGED, shownAccount, afterRemoval, appSession, barOf, billedWords, entered, inUse, levelOf, LEVEL_NAME, keysToSign, mayHandWhole, parentOf, pathWords, relayAnswer, relayBack, relayOn, relaySends, relayStart, returnedTo, stripOf, viewRefusal, roleRowWords, settingsSlot } from "./roles-core";
 import { type Action, type Role, REGISTRY_APP, connectRoles, connectRolesSend, roles, tellRole } from "./roles-hooks";
 import { ACCOUNT_ROW, KIND_ROOTS, type Asked, type Carrier, type KeyRow, type PageId, CARRIES, startCarrier } from "./carry";
 import { mayAskApps, throughHome } from "./asks";
@@ -62,7 +62,6 @@ import names from "../../../../../rust/psibase_client_plugin/apps.txt?raw";
 import { type Slot, WORD_BYTES, type Served, askPage, canonicalOf, goRuling, keysOpens, leftWords, mayBeFolder, servedAs, pathAsRead, posts, slotAsked, slotHello, slotKeysReady, slotLoaded, slotMade, slotWaited, wordOf } from "./slot";
 import { forgetFragment, keptPlaceOf, placeForRound as roundPlace, takeFragment } from "./kept-fragment";
 import { type Desk, type HomeSettings, type Named, accountWays, HOME_SETTINGS, MEDIA_DEFAULT, mayUseMedia, frameAllow, cleanSettings, settingsKeyOf, closed, isWelcomeRoute, welcomeAsked, welcomeLater, nextAsked, nextKept, welcomeBorneOut, welcomeSteps, ICONS_KEY, MAX_ROUTE, STORE_KEY, isShown, makeFront, address, appsOf, deskOf, favouritesOf, fuelPercent, isFavourite, isIcon, readIcons, toggleFavourite, whyNotShown, KEYS_APP, KEYS_NAME, appAt, appMayLeave, keysMayGo, keysPage, parted, partedNote, isApp, isRoute, opened, originOf, parse, placeInDock, read, said, widthClass, mayReachClosed, REACH_DEFAULT, leftTheList, mayAsk, asksBlocking, asksAllowing, asksWithout } from "./desk";
-import { websiteRow } from "./website";
 import "./dock.css";
 import { sheetHeight } from "./ask-sheet";
 import "./roles.css";
@@ -129,8 +128,6 @@ let desk: Desk = { open: [], routes: {} };
  * the last. Everything about roles is asked of the one hooks module (roles-hooks.ts).
  */
 let rolePath: Entered[] = [];
-/** The Roles section as last read: the roles of the account in use, each with what waits. */
-let roleRows: { of: string; rows: Role[] } | undefined;
 /** Said once, in the account's panel, after a role was left because the account's members changed. */
 let roleSaid = "";
 /**
@@ -1366,7 +1363,7 @@ const homeAsked = (app: string) => {
 // thin line under the name (under the picture on a phone).
 //
 // THE NETWORK'S PANEL: the account's favourite apps, then Home and "All
-// apps", then the network's website (website.ts). THE ACCOUNT'S PANEL: who it is; its
+// apps", then "About this network". THE ACCOUNT'S PANEL: who it is; its
 // fuel, as ONE link to the Resources app; its balance of the system token
 // and of no other; the other accounts of this device; "Log in to another
 // account" and, set apart, "＋ Create a new account"; Profile, Account & keys, Settings, Sign out.
@@ -1859,7 +1856,7 @@ const drawTop = () => {
 type Panel = "net" | "me" | "intro";
 /** What the bar has open, and which of its views. */
 let panel: Panel | undefined;
-let view: "main" | "all" | "settings" = "main";
+let view: "main" | "all" | "about" | "settings" = "main";
 let forgot = false;
 
 const openPanel = (which: Panel, of: typeof view = "main") => {
@@ -1917,7 +1914,12 @@ const netPanel = (): (Node | string)[] => {
             // (These are the account's own apps. More are in the store: its own page, like any app's.)
             ...([el("div", { class: "rule" }), el("button", { class: `item${active === STORE_APP ? " on" : ""}`, type: "button", id: "net-store", "data-do": "net-store", title: "Find apps and add them" }, el("span", { class: "mark plain", "aria-hidden": "true" }, "＋"), el("span", { class: "name" }, "Get more apps"))]),
         ];
-    const website = websiteRow(net, here);
+    if (view === "about")
+        return [
+            el("div", { class: "head" }, el("span", {}, "About this network"), el("button", { class: "link", type: "button", "data-do": "net-main" }, "Back")),
+            el("p", { class: "said" }, el("b", {}, net), el("br"), `${NETWORK} · ${apps.length} ${apps.length === 1 ? "app" : "apps"}`),
+            el("p", { class: "said" }, "Your apps open here, under this bar. You sign in once, for all of them. Each app runs on its own and cannot see the others."),
+        ];
     const favourites = favouritesOf(desk, installed)
         .map((name) => apps.find((a) => a.app === name))
         .filter((a): a is App => !!a);
@@ -1943,8 +1945,7 @@ const netPanel = (): (Node | string)[] => {
             ...favourites.map((app) => el("button", { class: `cell${app.app === active ? " on" : ""}`, type: "button", "data-open": app.app, title: app.about }, mark(app.app, app.name), el("span", {}, app.name))),
         ),
         el("div", { class: "rule" }),
-        // (A link, in this tab: the network's front page takes Home's place, and Back returns here.)
-        el("a", { class: "item dim", id: "net-website", href: website.href, target: "_top" }, website.label),
+        el("button", { class: "item dim", type: "button", "data-do": "net-about" }, "About this network"),
     ];
 };
 
@@ -2131,21 +2132,21 @@ const appearanceRow = () => {
 
 /** The Roles section is read: the roles of the account in use, and what waits in each. */
 const readRoles = () => {
-    const as = who;
-    if (!as) return;
-    const of = inUse(as, rolePath);
-    // (Asked again where the host's session ended under it: a role was just entered or left. roles-core.ts `readThrough`.)
-    void readThrough(
-        () => roles.rolesOf(of),
-        () => who === as && inUse(as, rolePath) === of,
-    )
-        .then((rows) => {
-            if (who !== as || inUse(as, rolePath) !== of) return;
-            roleRows = { of, rows };
-            drawPanels();
-        })
-        .catch(() => undefined);
+    if (who) void roleRows.read(inUse(who, rolePath));
 };
+/**
+ * The Roles section as last read: the roles of the account in use, each with what waits; or THAT IT COULD NOT BE READ,
+ * which is never drawn as "none" (roles-core.ts `rolesAsked`, `rolesDrawn`).
+ */
+const roleRows = rolesAsked<Role>(
+    // (Asked again where the host's session ended under it: a role was just entered or left. roles-core.ts `readThrough`.)
+    (of) =>
+        readThrough(
+            () => roles.rolesOf(of),
+            () => !!who && inUse(who, rolePath) === of,
+        ),
+    () => drawPanels(),
+);
 /**
  * THE ACCOUNT IN USE CHANGED (a role entered or left): nothing of the account before stays loaded, the settings are
  * the new account's (kept per person, per role), and the app in front is loaded anew as it.
@@ -2358,7 +2359,7 @@ const confirmNow = (atLeast?: number): Promise<void> => {
         // (A rung is gone: no app goes on as the account that was in use.)
         unloadAll();
         active = undefined;
-        roleRows = undefined;
+        roleRows.forget();
         sessionAuth.forget();
         void readSessionAuth();
         takeSettings();
@@ -2382,7 +2383,7 @@ const roleChanged = () => {
     const before = rolePath;
     keepRole();
     unloadAll();
-    roleRows = undefined;
+    roleRows.forget();
     // (The auth service that may be framed was the account before's.)
     sessionAuth.forget();
     void readSessionAuth();
@@ -2410,8 +2411,8 @@ const enterRole = (account: string) => {
     const as = who;
     if (!as) return;
     const of = inUse(as, rolePath);
-    const listed = roleRows?.of === of ? roleRows.rows.find((r) => r.account === account) : undefined;
-    if (!listed) return;
+    const drawn = rolesDrawn(roleRows.known(of));
+    if (drawn.draw !== "rows" || !drawn.rows.some((r) => r.account === account)) return;
     // (The registry's level is the lowest along the way to it; asked again NOW, so that a row drawn a while ago
     // does not enter a role the person has since lost.)
     void roles.rolesOf(of).then((now) => {
@@ -2447,12 +2448,16 @@ roles.onMembersChanged((change) => {
 const rolesSection = (): Node[] => {
     if (!who) return [];
     const of = inUse(who, rolePath);
-    const rows = roleRows?.of === of ? roleRows.rows : undefined;
+    const drawn = rolesDrawn(roleRows.known(of), rolePath.length ? roles.nameOf(of) : undefined);
     const head = el("div", { class: "head" }, el("span", {}, rolePath.length ? `Roles of ${roles.nameOf(of)}` : "Roles"));
-    if (!rows || !rows.length) return rolePath.length ? [head, el("p", { class: "said", id: "roles-none" }, rows ? `${roles.nameOf(of)} has no roles of its own.` : "\u00a0"), el("div", { class: "rule" })] : [];
+    const rule = el("div", { class: "rule" });
+    // (Not answered yet: the section keeps its place, and says neither "none" nor that it failed.)
+    if (drawn.draw === "waiting") return [head, el("p", { class: "said", id: "roles-waiting" }, "\u00a0"), rule];
+    if (drawn.draw === "none") return [head, el("p", { class: "said", id: "roles-none" }, drawn.words), rule];
+    if (drawn.draw === "failed") return [head, el("p", { class: "said", id: "roles-failed", role: "status" }, drawn.words), el("button", { class: "item", type: "button", id: "roles-again", "data-do": drawn.again.press }, drawn.again.label), rule];
     return [
         head,
-        ...rows.map((r) => {
+        ...drawn.rows.map((r) => {
             const name = roles.nameOf(r.account);
             const words = roleRowWords({ ...r, name }, r.via ? roles.nameOf(r.via) : "", r.waiting, r.ready);
             return el(
@@ -2789,6 +2794,8 @@ document.addEventListener("click", (event) => {
         // (THE PERSON'S OWN PRESS on a row of the dock's: said as that where the app turns out not to be installed.)
         return show(t.dataset.open, t.dataset.path, true, undefined, "pressed");
     }
+    // ("Try again", where the Roles section could not be read: it is asked again; the panel stays.)
+    if (t.dataset.do === ROLES_AGAIN) return void (who && void roleRows.again(inUse(who, rolePath)));
     // ("Get more apps", under the account's apps in the network's panel: the store's own page.)
     if (t.dataset.do === "net-store") {
         closePanel();
@@ -2866,6 +2873,8 @@ document.addEventListener("click", (event) => {
             return closePanel();
         case "net-all":
             return openPanel("net", "all");
+        case "net-about":
+            return openPanel("net", "about");
         case "net-main":
             return openPanel("net");
         case "role-page": {
@@ -4156,7 +4165,7 @@ const start = (account_: string | null) => {
     document.getElementById("role-left")?.remove();
     // (Whoever waited to be told who is signed in looks again: `shownTo`, `whenRoleKnown`.)
     for (const go of roleWaiters.splice(0)) go();
-    roleRows = undefined;
+    roleRows.forget();
     roleSaid = "";
     roleNoteIs("role-changed");
     // (And what could not be read was the stack before: the count and the asking again are that stack's.)
