@@ -1577,7 +1577,7 @@ const INVITE_APP = "invite";
 
 /** The account's fuel, in whole percent of its capacity; "none": this network does not bill; undefined: not known (yet). */
 let fuel: { percent: number } | "none" | undefined;
-/** The account's balance of the system token, as the wallet's plugin writes it, with the token's own name ("40.0000 PSI"). */
+/** The account's balance of the system token, as the wallet's plugin writes it, with the token's own name ("40.0000 psi"). */
 let money: string | undefined;
 /**
  * THE ACCOUNT'S PUBLISHED KEYS, ONE AN APP (packages/user/KeyRoots/APP-KEYS-DESIGN.md): what others seal to for the
@@ -4457,9 +4457,9 @@ const start = (account_: string | null) => {
         return;
     }
     carry ??= startCarrier(originOf("supervisor", here), {
-        tell: (id, message, transfer) => {
+        tell: (id, message) => {
             const shown = pages.get(id);
-            shown?.frame.contentWindow?.postMessage(message, originOf(shown.app, here), transfer ?? []);
+            shown?.frame.contentWindow?.postMessage(message, originOf(shown.app, here));
         },
         who: () => who,
         // (IN A ROLE a page is told the role account, never the person: roles-core.ts `appSession`.)
