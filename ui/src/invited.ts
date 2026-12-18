@@ -20,7 +20,6 @@
 // ask their own plugin, `made_by_invite`.)
 
 /** What the invite gave the account, as the service writes the amounts, with the token's name. */
-import { accountNamePattern } from "../../../../shared-ui/lib/account-form.ts";
 import { throughHome } from "./asks";
 
 /**
@@ -31,9 +30,9 @@ export type Invited = { inviter: string; fuel: string; gift: string; favor: stri
 
 type Record = { state: string; inviter: string; fuel: string; gift: string; favor: string; favorSymbol: string; label: string; fromHost?: boolean };
 
-const ACCOUNT = accountNamePattern;
-/** "100.0000" of "PSI": "100 PSI". Nothing: "". */
-export const amountOf = (amount: string, symbol: string) => (amount ? `${amount.includes(".") ? amount.replace(/0+$/, "").replace(/\.$/, "") : amount} ${symbol}`.trim() : "");
+const ACCOUNT = /^[a-z][a-z0-9-]{0,17}$/;
+/** "100.0000" of "psi": "100 psi". Nothing: "". */
+export const amountOf = (amount: string, label: string) => (amount ? `${amount.includes(".") ? amount.replace(/0+$/, "").replace(/\.$/, "") : amount} ${label}`.trim() : "");
 
 /** The record bears the claim out: a used invite, that made `account` (`made`: the invite service's word for it, to the account itself), paid for by `inviter`. */
 export const bornOut = (record: Partial<Record> | null | undefined, made: boolean | null | undefined, inviter: string, account: string): record is Record =>

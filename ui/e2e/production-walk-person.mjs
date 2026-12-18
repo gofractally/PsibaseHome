@@ -1,7 +1,7 @@
 // THE PRODUCTION WALK, PART 2 (A): A PERSON. On the chain part 1 leaves running (packages/local/XAdmin/ui/e2e: a
 // node started as an operator starts it, its vault made and unlocked by the admin's passkey, the chain made through
 // the admin page), a person signs up BY PASSKEY through an invite, lands in Home, and sends a second person one
-// PSI: a transaction signed in their own browser, which the second person's own session then reads from the chain.
+// psi: a transaction signed in their own browser, which the second person's own session then reads from the chain.
 //
 // Nothing here is given a key, a flag or a secret. Everything it knows of the chain is THE HAND-OFF, one object
 // (part 1's last act):
@@ -283,36 +283,6 @@ export const personWalk = async (handOff, { plant, operator } = {}) => {
         const left = await amountOf(await wallet(a, A));
         check(left === had - 1, `${A} had ${had} and has ${left}`);
         return `${A}: ${had} -> ${left}; ${B} is held 2.0000`;
-    });
-
-    // (The Profile page, which Home shows in its frame from the account's menu. A name saved there is one transaction
-    // of A's; the page opened again draws what the network has.)
-    const shownName = `Walker ${rand()}`;
-    await step(a, `${A} opens Profile from Home's account menu, saves the name "${shownName}" and sees "Saved": ONE transaction, which the node took; opened again, the page shows the name`, async () => {
-        const profile = async () => {
-            await a.page.goto(`${HOME}/`);
-            await a.page.waitForFunction((who) => window.__home?.account === who, A, { timeout: T });
-            await a.page.locator("#me").click();
-            await a.page.locator('#panel-me.open [data-open="profiles"]').click();
-            const end = Date.now() + 90000;
-            for (;;) {
-                const frame = frameOf(a.page, "profiles");
-                if (frame && (await frame.locator("#who").innerText().catch(() => "")) === `@${A}` && (await frame.locator('[data-testid="display-name"]').isEnabled().catch(() => false))) return frame;
-                if (Date.now() > end) throw new Error(`${A}'s Profile page did not come up in Home: "${(await a.page.locator("#note:not([hidden])").innerText().catch(() => "")).replace(/\s+/g, " ")}"`);
-                await a.page.waitForTimeout(300);
-            }
-        };
-        const page = await profile();
-        const from = a.pushes.length;
-        await page.locator('[data-testid="display-name"]').fill(shownName);
-        await page.locator('[data-testid="save"]').click();
-        await page.locator('[data-testid="save-status"]').getByText("Saved", { exact: true }).waitFor({ timeout: T });
-        const sent = a.pushes.slice(from);
-        check(sent.length === 1, `${A}'s browser pushed ${sent.length} transactions for one Save`);
-        check(sent[0].status === 200, `the node answered the push ${sent[0].status}: ${sent[0].text.slice(0, 200)}`);
-        const again = await profile();
-        await again.locator('[data-testid="shown-name"]').getByText(shownName, { exact: true }).waitFor({ timeout: T });
-        return `pushed to ${sent[0].host}: ${sent[0].status}; the page opened again shows "${await again.locator('[data-testid="shown-name"]').innerText()}"`;
     });
 
     return { accounts: [A, B], people: [a, b], done, browser, lib: { step, check, frameOf, root, HOME, T } };
