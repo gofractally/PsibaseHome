@@ -45,12 +45,13 @@
 // list says of it. And THE WELCOME of a new account ("the welcome", below)
 // is an itinerary of the dock's: three apps' own welcome pages, one after
 // the other, and then that landing page.
+import { accountNamePattern, appNamePattern } from "../../../../shared-ui/lib/account-form.ts";
 import { type Appearance, type Settings, DOCK_APP, account, keepPreferences, openSettings, preferences } from "@psibase/common-lib/account";
 
 import { askUntilAnswered, unreachedWords, nextWait } from "./reach";
-import { type Carried, accountControl, knownWho, welcomeShown, askRuling, askedOnce, helloTo, askingWords, atListing, blockWords, carriedWords, unpublishedWords, holdsPresses, keptPlace, mayFrame, isNetworksOwn, mayGoOn, mutedWords, namedApp, mayBeAccount, strayKindOf, type StrayKind, outsideWords, refusedForNotInstalled, refusedWords, visitorWords, waitsForStore, STORE_ASKS, strayWords } from "./arrive";
+import { type Carried, accountControl, knownWho, welcomeShown, askRuling, askedOnce, helloTo, askingWords, atListing, blockWords, carriedWords, unpublishedWords, holdsPresses, keptPlace, mayFrame, mayGoOn, mutedWords, namedApp, mayBeAccount, strayKindOf, type StrayKind, outsideWords, refusedForNotInstalled, refusedWords, visitorWords, waitsForStore, STORE_ASKS, strayWords } from "./arrive";
 import { type Entered, type Relay, proposedWords,  roleWordFor, sendHold, roleLeftWords, confirmDown, saysUnread, cantConfirmWords, readThrough, askTillAnswered, oneAnswer, rolesAsked, rolesDrawn, ROLES_AGAIN, stackOnStart, stackFor, notEnteredWords, type RoleNote, roleNoteOf, roleNoteAfter, sendAfterConfirm, MEMBERS_CHANGED, shownAccount, afterRemoval, appSession, barOf, billedWords, entered, inUse, levelOf, LEVEL_NAME, keysToSign, mayHandWhole, parentOf, pathWords, relayAnswer, relayBack, relayOn, relaySends, relayStart, returnedTo, stripOf, viewRefusal, roleRowWords, roleRowLabel, rowsListed, MORE_WORDS, enteredFrom, mustApprove, approvalOf, keysAfterApproval, relayAnswerAsked, type ApprovalSheet } from "./roles-core";
-import { type Action, type Role, type Standing, REGISTRY_APP, connectRoles, connectRolesSend, makeAccountWays, roles, tellRole } from "./roles-hooks";
+import { type Action, type Role, REGISTRY_APP, connectRoles, connectRolesSend, roles, tellRole } from "./roles-hooks";
 import { ACCOUNT_ROW, KIND_ROOTS, type Asked, type Carrier, type KeyRow, type PageId, CARRIES, startCarrier } from "./carry";
 import { mayAskApps, throughHome } from "./asks";
 import { introLink } from "./intro-link";
@@ -65,7 +66,7 @@ import { type SectionId, settingsAddress, settingsAt, settingsStoreFor, shownFor
 import { type Slot, WORD_BYTES, type Served, askPage, canonicalOf, goRuling, keysOpens, leftWords, mayBeFolder, servedAs, pathAsRead, posts, slotAsked, slotHello, slotKeysReady, slotLoaded, slotMade, slotWaited, wordOf } from "./slot";
 import { forgetFragment, keptPlaceOf, placeForRound as roundPlace, takeFragment } from "./kept-fragment";
 import { type Opened, OPENED_BACK, OPENED_CLOSE, backOf, openedAfter, openedStill, openedWords } from "./opened";
-import { type Desk, type HomeSettings, type Named, type WelcomeKnown, welcomeOnStart, ownPagePaints, accountWays, HOME_SETTINGS, MEDIA_DEFAULT, mayUseMedia, frameAllow, cleanSettings, settingsKeyOf, closed, isWelcomeRoute, welcomeAsked, welcomeLater, nextAsked, nextKept, welcomeBorneOut, welcomeSteps, ICONS_KEY, MAX_ROUTE, STORE_KEY, isShown, makeFront, address, appsOf, deskOf, favouritesOf, fuelPercent, isFavourite, isIcon, readIcons, toggleFavourite, whyNotShown, KEYS_APP, KEYS_NAME, appAt, appMayLeave, leaveInDock, linkWay, tabAddress, keepsOwnAddress, keysMayGo, keysPage, parted, partedNote, isApp, isRoute, opened, originOf, parse, placeInDock, read, said, widthClass, mayReachClosed, REACH_DEFAULT, leftTheList, mayAsk, asksBlocking, asksAllowing, asksWithout } from "./desk";
+import { type Desk, type HomeSettings, type Named, type WelcomeKnown, welcomeOnStart, ownPagePaints, accountWays, HOME_SETTINGS, MEDIA_DEFAULT, mayUseMedia, frameAllow, cleanSettings, settingsKeyOf, closed, isWelcomeRoute, welcomeAsked, welcomeLater, nextAsked, nextKept, welcomeBorneOut, welcomeSteps, ICONS_KEY, MAX_ROUTE, STORE_KEY, isShown, makeFront, address, appsOf, deskOf, favouritesOf, fuelPercent, isFavourite, isIcon, readIcons, toggleFavourite, whyNotShown, KEYS_APP, KEYS_NAME, appAt, appMayLeave, keysMayGo, keysPage, parted, partedNote, isApp, isRoute, opened, originOf, parse, placeInDock, read, said, widthClass, mayReachClosed, REACH_DEFAULT, leftTheList, mayAsk, asksBlocking, asksAllowing, asksWithout } from "./desk";
 import { websiteRow } from "./website";
 import { accountNumber } from "../../../CommonApi/common/packages/common-lib/src/account-number";
 import "./dock.css";
@@ -74,7 +75,6 @@ import "./roles.css";
 import type { OpenedWindow } from "./opener";
 import { invitedBy } from "./invited";
 import { type Outside, outsideAddress } from "./outside";
-import { ENTER_ACCOUNT, enterAsked, enterHeard, makeLoadNotes } from "./enter-ask";
 import { MAX_CLAIMANTS, type OutsideLine, allowStep, claimantsOf, domainOf, hasLine, hostOf, linesOf, ownHosts, pressedNow, questionStep, isHostDomain, underRoot, withApproval, withoutApproval } from "./hosts-core";
 // (The dock as an installed app: the worker, the install, no network. All of it is in that file; it is called in `draw`, in the two panels, and once below them.)
 import { brand } from "./brand";
@@ -173,8 +173,7 @@ const inDock = (app: string) => apps.some((a) => a.app === app);
  * framed: its page in the store is shown instead (`show`, "carried").
  */
 // (`stackAuth`: the auth services of the stack in use, once the frame has confirmed it: `roleAuth`, below.)
-// (`networksOwn`: an account the store does not list that the producers speak for, as the chain answered: `standings`.)
-const mayShow = (app: string) => mayFrame({ app, inDock: inDock(app), sessionAuth: sessionAuthNow(), stackAuth: roleConfirmed && rolePath.length ? roleAuth : [], networksOwn: isNetworksOwn({ listed: isListed(app), standing: standings.get(app), silent: silentOwn.has(app) }) });
+const mayShow = (app: string) => mayFrame({ app, inDock: inDock(app), sessionAuth: sessionAuthNow(), stackAuth: roleConfirmed && rolePath.length ? roleAuth : [] });
 /**
  * THE AUTH SERVICE OF THE ACCOUNT IN USE (the person's; the role's while in a role), as the accounts service said
  * it for THAT account: the one app the dock frames that is in nobody's list (arrive.ts `mayFrame`). It is where the
@@ -208,15 +207,9 @@ const readSessionAuth = (): Promise<boolean> => {
 let carried: (Carried & { who: string }) | undefined;
 /** An address that names an account that is not one of the dock's apps: said in a line, with no frame. */
 let stray: { app: string; path: string; kind: StrayKind; again?: true } | undefined;
-/**
- * Where each account the store does not list stands, as the chain answered it (roles-hooks.ts `standingOf`): whether
- * there is such an account (arrive.ts `StrayKind`), and whether the producers speak for it (arrive.ts
- * `isNetworksOwn`: then its page is framed); and the requests that wait for that answer.
- */
-const standings = new Map<string, Standing>();
-/** One of the network's own pages whose frame was made and whose page never came up, while its frame is being taken away (`slotIs`). */
-const silentOwn = new Set<string>();
-const accountAsking = askedOnce<{ path: string; push: boolean; asker?: string; how?: Carried["how"] }>();
+/** Whether there is such an account, as the accounts service answered it, for the accounts the store does not list (arrive.ts `StrayKind`); and the requests that wait for that answer. */
+const accountThere = new Map<string, boolean>();
+const accountAsking = askedOnce<{ path: string }>();
 /** What the address asked for before the network's apps were known. */
 let pending: { app: string; path: string | undefined; push: boolean; asker?: string; how?: Carried["how"] } | undefined;
 /** How long the approval page that was just put on top takes no press: a press already on its way is not its answer. */
@@ -252,11 +245,8 @@ const forget = (frame: HTMLIFrameElement | undefined) => {
     if (id === undefined) return;
     carry?.gone(id);
     peer.gone(id);
-    loadNotes.gone(id);
     pages.delete(id);
 };
-/** What the registry listed for the account in use when each frame was made (enter-ask.ts, condition iv). */
-const loadNotes = makeLoadNotes<PageId>();
 /** app → what the app last said of itself. */
 const titles = new Map<string, string>();
 /** app → how tall the app's page last said it is (see "height", below). */
@@ -296,16 +286,6 @@ const slotIs = (app: string, frame: HTMLIFrameElement, slot: Slot) => {
     else silent.delete(app);
     if (slot.cover === "left") left.add(app);
     else left.delete(app);
-    // ONE OF THE NETWORK'S OWN PAGES THAT DID NOT COME UP (framed only because the producers speak for its account:
-    // arrive.ts `isNetworksOwn`; its site does not let the dock frame it): it is not a page of the dock's. Its frame
-    // is taken away and the address gets the dock's plain line (`dropGone`, through `show`). Not kept: the next
-    // time it is asked for it is tried again.
-    if (slot.cover === "silent" && !inDock(app) && isNetworksOwn({ listed: isListed(app), standing: standings.get(app) }) && !mayFrame({ app, inDock: false, sessionAuth: sessionAuthNow(), stackAuth: roleConfirmed && rolePath.length ? roleAuth : [] })) {
-        silentOwn.add(app);
-        dropGone();
-        silentOwn.delete(app);
-        return;
-    }
     if (app === active && was !== `${silent.has(app)}${left.has(app)}`) draw();
 };
 /**
@@ -316,14 +296,14 @@ const slotIs = (app: string, frame: HTMLIFrameElement, slot: Slot) => {
  */
 const HELLO_WAIT_MS = 2500;
 
-/**
- * A TAB OF ITS OWN, AT THE ADDRESS THE DOCK MAKES OF `href` (desk.ts `tabAddress`): an ordinary web address or a host
- * of the network that keeps its own address, as it is; A PLACE OF AN APP, AT THE DOCK'S OWN ADDRESS FOR IT. No tab is
- * ever opened at an app's own address. The new page gets no hold on this one. THE ONE PLACE THE DOCK'S PAGE OPENS A TAB.
- */
+/** A tab of its own for an ordinary web address; the new page gets no hold on this one. */
 const ownTab = (href: string) => {
-    const to = tabAddress(href, here);
-    if (to) window.open(to, "_blank", "noopener,noreferrer");
+    try {
+        const to = new URL(href);
+        if (to.protocol === "https:" || to.protocol === location.protocol) window.open(to.href, "_blank", "noopener,noreferrer");
+    } catch {
+        // Not an address.
+    }
 };
 
 /**
@@ -331,15 +311,13 @@ const ownTab = (href: string) => {
  * has it installed. One the store lists that the account has NOT installed is never opened for a page's asking (a
  * page can ask with nobody pressing anything): the dock shows that app's page in the store and keeps the place
  * (`show`; README, decision 45). An app the dock has not heard of yet is asked of the store, once;
- * what the store does not list is shown only if it is one of the network's own pages (arrive.ts `isNetworksOwn`), and
- * gets the dock's plain line if not (`show`): NO TAB IS OPENED AT AN APP'S OWN ADDRESS. Only a host that keeps its own
- * address (desk.ts `keepsOwnAddress`: the network's front page, say) gets a tab of its own, while the press that asked
- * is fresh.
+ * what the store does not list is not an app of this network's dock: it gets a tab of its own while the press that
+ * asked is fresh, and the dock's line with a link where the press was spent on asking the store.
  */
 const openFor = (asker: string, app: string, path: string | undefined) => {
     // (Listed; or not asked of the store yet, or being asked now: `show` asks it once and keeps the newest request
     // while the answer is on its way. A SECOND REQUEST MEANWHILE IS NOT "the store does not list it": no tab.)
-    if (isListed(app) || mayShow(app) || !keepsOwnAddress(app) || (carry && (!storeAskedOf.has(app) || storeAsking.waits(app)))) return show(app, path, true, asker);
+    if (isListed(app) || (carry && (!storeAskedOf.has(app) || storeAsking.waits(app)))) return show(app, path, true, asker);
     ownTab(`${originOf(app, here)}${path ?? "/"}`);
 };
 
@@ -397,7 +375,6 @@ const frameFor = (app: string, path: string): HTMLIFrameElement => {
     frame.dataset.waiting = "1";
     frame.toggleAttribute("inert", true);
     frame.title = appOf(app)?.name ?? app;
-    if (who) loadNotes.made(nextPage, inUse(who, rolePath), listedNow());
     pages.set(nextPage++, { app, frame });
     // THE DOCK STARTS THIS LOAD (slot.ts): a fresh word for it, and the path it starts, as the document there will
     // read its own. ("ACCOUNT & KEYS": a second word, for the dock's `keys-open`, to the slot the dock opened as
@@ -566,7 +543,13 @@ const peer = peerRouter({
             ticket: () => (carry && peerReady() && who === as ? carry.ticket(as, provider) : Promise.reject(new Error("the supervisor is not this account's yet"))),
             open: (url) => new WebSocket(url) as unknown as import("./intro-link").SocketLike,
             // (psio, which packs the records, is most of what the introducer weighs: loaded when the dock first connects.)
-            codec: () => import("./intro-codec").then((m) => m.introCodec),
+            codec: () => import("./intro-codec").then((m) => m.resolvedIntroCodec(async (query) => {
+                const address = throughHome(who, "accounts", "/graphql");
+                if (!address || who !== as) throw new Error("the account has changed");
+                const reply = await fetch(address, { method: "POST", headers: { "Content-Type": "application/graphql" }, body: query, signal: AbortSignal.timeout(10_000) });
+                if (!reply.ok) throw new Error("account names unavailable");
+                return (await reply.json()).data?.accountNames;
+            })),
             delivery,
             opened,
             later: (run, ms) => {
@@ -749,14 +732,14 @@ const show = (app: string, path: string | undefined, push: boolean, asker?: stri
             if (!push) history.replaceState(null, "", address(STORE_APP, storePage(app)));
             return show(STORE_APP, storePage(app), push);
         }
-        // NOT IN THE STORE AT ALL. WHERE THE ACCOUNT STANDS is asked of the chain, once per account (a few times
-        // where it cannot be asked): ONE OF THE NETWORK'S OWN PAGES (the producers speak for its account: arrive.ts
-        // `isNetworksOwn`) is framed, through here again. Any other account's site gets a line saying so and a link
-        // to a tab of its own: no frame, nothing told, nothing kept. A name no account has gets the line that says
-        // that and no press (nothing is there to open). If the chain still cannot be asked, the line says so,
-        // concludes nothing, and its press asks again. (arrive.ts `StrayKind`.)
-        const exists = standings.get(app)?.there;
-        if (exists === undefined && !accountAsking.want(app, { path: route, push, ...(asker ? { asker } : {}), ...(how ? { how } : {}) })) return;
+        // NOT IN THE STORE AT ALL: any other account's site named by an address gets a line saying so and a link
+        // to a tab of its own: no frame, nothing told, nothing kept.
+        // WHETHER THERE IS SUCH AN ACCOUNT AT ALL decides what the line offers: a page of an account that is not an app
+        // gets the press that opens it; a name no account has gets none (nothing is there to open). The accounts
+        // service is asked once per account, a few times where it cannot be asked; if it still cannot, the line
+        // says that, concludes nothing, and its press asks again. (arrive.ts `StrayKind`.)
+        const exists = accountThere.get(app);
+        if (exists === undefined && !accountAsking.want(app, { path: route })) return;
         if (exists === undefined) {
             // (Nothing of the app in front stays meanwhile, as when the line is drawn at once; a line about this very
             // account, whose press asked again, stays until the answer.)
@@ -768,19 +751,17 @@ const show = (app: string, path: string | undefined, push: boolean, asker?: stri
             const as = who;
             let asks = 0;
             return void askTillAnswered(
-                () => (asks++, roles.standingOf(app)),
+                () => (asks++, roles.authServiceOf(app)),
                 () => who === as && accountAsking.waits(app) && asks < STORE_ASKS,
                 (asked) => new Promise((go) => window.setTimeout(go, nextWait(asked - 1))),
             ).then((said) => {
                 if (who !== as) return;
                 const wanted = accountAsking.take(app);
-                if (said) standings.set(app, said.answer);
+                if (said) accountThere.set(app, said.answer !== undefined);
                 // (Only if the person is still where they asked from: no app in front, or the line about this very account.)
                 if (!wanted || active || (stray && stray.app !== app)) return;
-                // (One of the network's own pages: framed, as it was asked for.)
-                if (mayShow(app)) return show(app, wanted.path, wanted.push, wanted.asker, wanted.how);
                 carried = undefined;
-                stray = { app, path: wanted.path, kind: strayKindOf(said ? said.answer.there : undefined) };
+                stray = { app, path: wanted.path, kind: strayKindOf(said ? said.answer !== undefined : undefined) };
                 drawDesktop();
                 draw();
             });
@@ -1434,11 +1415,11 @@ const drawDesktop = () => {
         const words = strayWords(stray.app, `${stray.app}.${NETWORK}`, stray.kind, stray.again === true);
         $("lead").replaceChildren(
             el("span", { id: "stray" }, words.line),
+            // (The link: TO BE REVISITED when the node sends a top-level visit to an app's host back into Home: it would then lead here again.)
             ...(!words.press
                 ? []
                 : words.opens
-                  ? // (THE ONE LINK OF THE DOCK'S TO AN ACCOUNT'S OWN ADDRESS: an account that is not an app. TO BE REVISITED when the node sends a top-level visit to such a host back into Home: it would then lead here again.)
-                    [el("a", { id: "stray-open", class: "press", href: `${originOf(stray.app, here)}${stray.path}`, target: "_blank", rel: "noopener noreferrer" }, words.press)]
+                  ? [el("a", { id: "stray-open", class: "press", href: `${originOf(stray.app, here)}${stray.path}`, target: "_blank", rel: "noopener noreferrer" }, words.press)]
                   : [el("button", { id: "stray-again", class: "press", type: "button", "data-do": "stray-again", ...(words.busy ? { disabled: "" } : {}) }, words.press)]),
         );
     }
@@ -1599,14 +1580,6 @@ const GET_RESOURCES = "/#get";
 /** The app whose plugin says a balance (the Supervisor's `WALLET_APP`). */
 const WALLET_APP = "tokens";
 const PROFILE_APP = "profiles";
-/**
- * The accounts service: where an account's own page is ("Account settings": `/<account>/<tab>` of its site). The dock
- * names it as it names the service it asks who an account's auth service is (roles-hooks.ts). WHETHER ITS PAGE MAY
- * BE SHOWN IS NOT DECIDED BY THIS NAME: it is in nobody's list, and the dock frames it only where the chain says the
- * producers speak for its account (arrive.ts `isNetworksOwn`), as for any of the network's own pages.
- */
-const ACCOUNTS_APP = "accounts";
-const accountSettingsPath = (account: string) => `/${account}/profile`;
 const INVITE_APP = "invite";
 
 /** The account's fuel, in whole percent of its capacity; "none": this network does not bill; undefined: not known (yet). */
@@ -1735,13 +1708,13 @@ const MORE_CHANGED = "And more: the rest are listed once some of these are settl
 const fullSentence = (app: string) => `${app} has more contacts than this device remembers keys for; a changed key among them would not be shown.`;
 const fullOf = (answer: unknown): string[] => {
     const full = (answer as { full?: unknown } | undefined)?.full;
-    return Array.isArray(full) ? full.filter((app): app is string => typeof app === "string" && /^[a-z][a-z0-9-]{0,17}$/.test(app)).slice(0, 16) : [];
+    return Array.isArray(full) ? full.filter((app): app is string => typeof app === "string" && appNamePattern.test(app)).slice(0, 16) : [];
 };
 const changedOf = (said: unknown): ChangedKey[] => {
     const answer = (said as { keys?: unknown } | undefined)?.keys;
     return Array.isArray(answer)
         ? (answer as ChangedKey[])
-              .filter((k) => typeof k?.account === "string" && /^[a-z][a-z0-9-]{0,17}$/.test(k.account) && typeof k.app === "string" && (k.app === "" || /^[a-z][a-z0-9-]{0,17}$/.test(k.app)) && FINGERPRINT.test(String(k.was)) && FINGERPRINT.test(String(k.now)))
+              .filter((k) => typeof k?.account === "string" && accountNamePattern.test(k.account) && typeof k.app === "string" && (k.app === "" || appNamePattern.test(k.app)) && FINGERPRINT.test(String(k.was)) && FINGERPRINT.test(String(k.now)))
               .slice(0, 128)
               .map((k) => ({ account: k.account, app: k.app, was: k.was, now: k.now, answer: k.answer === true && k.app !== "" }))
         : [];
@@ -2370,19 +2343,8 @@ const roleRows = rolesAsked<Role>(
             () => roles.rolesOf(of),
             () => !!who && inUse(who, rolePath) === of,
         ),
-    () => {
-        // (A frame made before the list was known takes the first one that is: enter-ask.ts.)
-        const listed = listedNow();
-        if (who && listed) loadNotes.known(inUse(who, rolePath), listed);
-        drawPanels();
-    },
+    () => drawPanels(),
 );
-/** The accounts the registry lists for the account in use, as last read; undefined: not known (not read, or it failed). */
-function listedNow(): string[] | undefined {
-    if (!who) return undefined;
-    const drawn = rolesDrawn(roleRows.known(inUse(who, rolePath)));
-    return drawn.draw === "rows" ? drawn.rows.map((r) => r.account) : drawn.draw === "none" ? [] : undefined;
-}
 /**
  * THE ACCOUNT IN USE CHANGED (a role entered or left): nothing of the account before stays loaded, the settings are
  * the new account's (kept per person, per role), and the app in front is loaded anew as it.
@@ -2653,48 +2615,15 @@ const enterRole = (account: string) => {
     // does not enter a role the person has since lost.)
     void roles.rolesOf(of).then((now) => {
         if (who !== as || inUse(as, rolePath) !== of) return;
-        enterListed(as, of, account, now);
+        const fresh = now.find((r) => r.account === account);
+        if (!fresh) return readRoles();
+        // (An owned account is marked owned from the row's own word, `via` or none: roles-core.ts `enteredFrom`.)
+        const next = entered(as, rolePath, enteredFrom(fresh, of, roles.nameOf(account)));
+        if (next.length === rolePath.length) return;
+        rolePath = [...next];
+        roleSaid = "";
+        roleChanged();
     });
-};
-/** THE STEP INTO A ROLE, from the registry's answer of NOW for the account in use: the menu's row, and a page's ask. */
-const enterListed = (as: string, of: string, account: string, now: readonly Role[]) => {
-    const fresh = now.find((r) => r.account === account);
-    if (!fresh) return readRoles();
-    // (An owned account is marked owned from the row's own word, `via` or none: roles-core.ts `enteredFrom`.)
-    const next = entered(as, rolePath, enteredFrom(fresh, of, roles.nameOf(account)));
-    if (next.length === rolePath.length) return;
-    rolePath = [...next];
-    roleSaid = "";
-    roleChanged();
-};
-/**
- * A PAGE ASKS THE DOCK TO GO ON AS AN ACCOUNT IT JUST MADE (enter-ask.ts has the rule and its four conditions). What
- * is not honoured is ignored: a line on the console, and nothing said to the page.
- */
-const enterAskedBy = (page: Shown & { id: PageId }, said: { account?: unknown; made?: unknown }) => {
-    const ignored = (why: string) => console.warn(`home: ${page.app} asked to go on as an account and was not heard: ${why}`);
-    const heard = enterHeard({
-        frame: { inFront: page.app === active, approval: !!page.asked, left: left.has(page.app) },
-        // (Read the moment the message arrives: the browser's word of a press lasts a moment.)
-        pressed: pressedNow(navigator),
-        account: said.account,
-        made: said.made,
-    });
-    if (typeof heard === "string") return ignored(heard);
-    const as = who;
-    if (!as) return ignored("nobody-signed-in");
-    const of = inUse(as, rolePath);
-    const listedAtLoad = loadNotes.of(page.id, of);
-    void Promise.all([roles.rolesOf(of), roles.authServiceOf(heard.account)]).then(
-        ([now, authService]) => {
-            // (The account in use changed meanwhile, or the frame is gone: it was asked of what is no longer there.)
-            if (who !== as || inUse(as, rolePath) !== of || pages.get(page.id)?.frame !== page.frame) return ignored("it-changed-meanwhile");
-            const step = enterAsked({ app: page.app, account: heard.account, authService, listed: now.map((r) => r.account), listedAtLoad });
-            if (step !== "enter") return ignored(step);
-            enterListed(as, of, heard.account, now);
-        },
-        () => ignored("it-could-not-be-read"),
-    );
 };
 /** Back to a point on the path: the person (every role is left), or a role entered. */
 const returnRole = (account: string) => {
@@ -2760,7 +2689,6 @@ const roleMenu = (person: string): (Node | string)[] => {
         el("p", { class: "said bill", id: "role-billed" }, billedWords(person, roles.nameOf(here))),
         el("div", { class: "rule" }),
         ...rolesSection(),
-        el("button", { class: "item", type: "button", id: "me-account", "data-do": "account-settings" }, "Account settings"),
         el("button", { class: "item", type: "button", id: "me-security", "data-do": "role-page" }, "Sign-in & security"),
         el("button", { class: "item", type: "button", "data-do": "me-settings" }, "Settings"),
         el("button", { class: "item", type: "button", "data-do": "sign-out" }, "Sign out"),
@@ -2816,12 +2744,9 @@ const mePanel = (): (Node | string)[] => {
         ...rest.map((name) => el("button", { class: "item", type: "button", "data-switch": name }, mark(name, name, "avatar"), acct(name))),
         // LOGGING IN to an account that exists, and under a rule of its own MAKING a new one: by an invite, which the
         // Invite app makes at its first page. The words and the order are desk.ts `accountWays`.
-        ...accountWays(isListed(INVITE_APP), makeAccountWays()).map((row) =>
+        ...accountWays(isListed(INVITE_APP)).map((row) =>
             row.way === "rule"
                 ? el("div", { class: "rule" })
-                : row.way === "make"
-                  ? // (An auth service's own page that makes an account, in the stage: `make-account`, below.)
-                    el("button", { class: "item make", type: "button", id: row.id, "data-do": "make-account", "data-make": row.id }, row.label)
                 : row.way === "log-in"
                   ? el("button", { class: "item dim", type: "button", "data-do": "switch" }, row.label)
                   : el("button", { class: "item dim", type: "button", id: "me-new-account", "data-open": INVITE_APP, "data-path": "/" }, row.label),
@@ -2831,8 +2756,6 @@ const mePanel = (): (Node | string)[] => {
         ...(roleSaid ? [el("p", { class: "said", id: "role-said" }, roleSaid)] : []),
         ...rolesSection(),
         ...(isListed(PROFILE_APP) ? [el("button", { class: "item", type: "button", "data-open": PROFILE_APP }, "Profile")] : []),
-        // ("Account settings": the page of the account in use at the accounts service, in the stage as any app's page is.)
-        el("button", { class: "item", type: "button", id: "me-account", "data-do": "account-settings" }, "Account settings"),
         // (The account's own page at its account service, wherever that service says it lives: roles-hooks.ts `page`.)
         el("button", { class: "item", type: "button", id: "me-security", "data-do": "role-page" }, "Sign-in & security"),
         el("button", { class: "item", type: "button", "data-do": "manage" }, "Account & keys"),
@@ -3160,20 +3083,6 @@ document.addEventListener("click", (event) => {
             // that is in nobody's list).
             return showRolePage();
         }
-        case "make-account": {
-            // "＋ New account", "＋ New shared account": the auth service's own page that makes one, IN THE STAGE, asked
-            // for as any app's page is: `show` decides whether it may be framed (roles-hooks.ts `makeAccountWays`).
-            const make = makeAccountWays().find((row) => row.id === t.dataset.make);
-            if (!who || !make) return;
-            closePanel();
-            return show(make.app, make.path, true, undefined, "pressed");
-        }
-        case "account-settings":
-            // "Account settings": the accounts service's page of the account in use, IN THE STAGE (a full frame,
-            // never in this drop-down), asked for as any app is: `show` decides whether it may be framed.
-            if (!who) return;
-            closePanel();
-            return show(ACCOUNTS_APP, accountSettingsPath(inUse(who, rolePath)), true, undefined, "pressed");
         case "role-copy":
             return copyToRole();
         case "role-back":
@@ -3368,9 +3277,6 @@ window.addEventListener("message", (event: MessageEvent) => {
     // to go on is answered, with the refusal.
     if (left.has(app) && m.type !== "go") return;
     switch (m.type) {
-        case ENTER_ACCOUNT:
-            // "Switch to it", from the page of the account's own auth service: enter-ask.ts.
-            return enterAskedBy(page, m);
         case "keys-ready":
             // ("Account & keys" answers the dock's `keys-open` with its word: with the load's word in its hello,
             // what shows that slot. From any other slot it is nothing: none was sent a `keys-open`.)
@@ -3506,30 +3412,19 @@ window.addEventListener("message", (event: MessageEvent) => {
             }
             return openFor(app, m.app, isRoute(m.path) ? m.path : undefined);
         case "leave":
-            // The app in front shows a page of its own at the top of the tab: only an app whose host keeps its own
-            // address (desk.ts `appMayLeave`). For any other app that page is a place in the dock, in its own frame.
-            if (app !== active) return;
-            if (appMayLeave(app, m.href, here)) return void location.assign(m.href);
-            {
-                const place = leaveInDock(app, m.href, here);
-                if (place) show(app, place.path, true);
-            }
+            // The app in front shows a page of its own at the top of the tab (desk.ts `appMayLeave`).
+            if (app === active && appMayLeave(app, m.href, here)) location.assign(m.href);
             return;
         case "open-link":
             // A link in the app in front that opens a tab of its own: the frame may open no window, so the dock
             // does, for an ordinary web address, and the browser allows it only while the person's press is fresh.
             // ONE THAT NAMES ANOTHER APP THE DOCK SHOWS IS SHOWN HERE, whatever window the link asked for: a window
             // of its own is, for an installed dock, the person handed to their browser (the owner met exactly that
-            // at the store's "Open", 2026-12-11). AN APP'S OWN ADDRESS IS NEVER OPENED (desk.ts `linkWay`): a place of
-            // another app is asked for as any app is (`openFor`); a place of THIS app, which asked for a second tab,
-            // gets a tab AT THE DOCK'S ADDRESS for it. Only an ordinary web address, or a host that keeps its own
-            // address, gets a tab as it is.
+            // at the store's "Open", 2026-12-11). Only an address the dock cannot show gets a tab.
             if (app !== active || typeof m.href !== "string" || m.href.length > MAX_ROUTE) return;
             {
                 const at = appAt(m.href, here);
                 if (at && at.app !== app && isListed(at.app)) return show(at.app, at.path, true, app);
-                const way = linkWay(m.href, here);
-                if (way?.way === "dock" && way.app !== app) return openFor(app, way.app, way.path);
             }
             return ownTab(m.href);
         case "account":
@@ -4505,7 +4400,7 @@ const start = (account_: string | null) => {
     storeKnown.clear();
     storeAskedOf.clear();
     storeAsking.clear();
-    standings.clear();
+    accountThere.clear();
     accountAsking.clear();
     refused = undefined;
     offer = undefined;
