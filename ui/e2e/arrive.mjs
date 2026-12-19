@@ -41,7 +41,7 @@
 //   the line at 1280, 700 and 390 px, both schemes: sizes, and the stage starting under it
 //
 //   node arrive.mjs <port> [app that is listed and not pre-added] [another such app] [a third]
-//                                    (default: exchange favor contacts; and `tokens` listed, not pre-added, for the row)
+//                                    (default: forum favor contacts; and `tokens` listed, not pre-added, for the row)
 //
 // THE CHAIN IT NEEDS IS NOT QUITE WHAT demo-chain.sh BOOTS (that chain pre-adds the wallet, Contacts and Favor;
 // this walk then breaks at "the store's page of contacts is in front…"). It needs:
@@ -79,7 +79,7 @@ if (!/^\d+$/.test(port ?? "")) {
     console.error("usage: node arrive.mjs <port> [app] [another app]   (there is no default port)");
     process.exit(2);
 }
-const APP = process.argv[3] ?? "exchange";
+const APP = process.argv[3] ?? "forum";
 const HOST = process.env.PSIBASE_HOST ?? "psibase.localhost";
 const SCHEME = process.env.PSIBASE_SCHEME ?? "https";
 const root = `${HOST}:${port}`;
@@ -650,8 +650,6 @@ try {
         const second = await context.newPage();
         await second.goto(`${HOME}/`);
         await second.waitForFunction(() => window.__home?.store.read === true, null, { timeout: T });
-        // (The store's list is the screen behind the App Store's icon on the home screen.)
-        await second.locator('#track .slot[data-key="appstore"] .launch').click({ timeout: T });
         await second.locator(`#store [data-add="${third}"]`).first().click({ timeout: T });
         const added = await until(async () => ((await dock(second)).store.apps.includes(third) ? true : undefined), 90000);
         hold(!!added, `in a second tab the account adds ${third}`, (await dock(second)).store);
@@ -672,7 +670,6 @@ try {
         await sleep(300);
         await page.locator('#panel-net [data-do="desktop"]:visible').first().click();
         await sleep(500);
-        await page.locator('#track .slot[data-key="appstore"] .launch').click({ timeout: T });
         await page.locator(`#store [data-store-app="${third}"] a.store-about`).first().click({ timeout: T });
         const listing = await until(async () => framesOf("appstore").find((f) => new URL(f.url()).pathname === `/app/${third}` || f.url().includes(`/app/${third}`)));
         d = await dock();
