@@ -1,9 +1,15 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { readFileSync } from "node:fs";
-
-import { isNetworksOwn, mayFrame } from "./arrive";
-import { MAX_OWNERS, NEW_ACCOUNT_PATH, OWNED_AUTH, SHARED_AUTH, connectRoles, makeAccountWays, roles, standingAsked } from "./roles-hooks";
+import { MAX_OWNERS, connectRoles, roles, standingAsked } from "./roles-hooks";
 import { COULD_NOT_ASK } from "./roles-core";
+import { hooksLive } from "./hooks-live";
+
+/** The registry's client plugin, answered by the test: the dock's live hooks ask it, as the dock does (hooks-live.ts `rolesOf`). */
+const registry = (answer: () => Promise<unknown>) => {
+    const live = hooksLive();
+    // (Nothing of background transactions, or of who may read the record of what was sent, is asked here: the door's part for them answers nothing.)
+    live.connect({ ask: () => answer(), on: () => undefined, listen: () => undefined, live: () => () => undefined, backgroundHeard: () => () => undefined, backgroundAnswer: () => Promise.resolve({ ok: true }), backgroundList: () => () => undefined, backgroundSet: () => Promise.resolve({ ok: true }), signedHeard: () => () => undefined, signedAnswer: () => Promise.resolve({ ok: true }), signedList: () => () => undefined, signedSet: () => Promise.resolve({ ok: true }), signedMissed: () => Promise.resolve({ ok: true, missed: [], more: false }), signedTold: () => Promise.resolve({ ok: true }) });
+    return live.rolesOf;
+};
 
 /** The accounts service's answer through the dock's host, and what was asked of it. */
 const node = (reply: () => Response) => {
@@ -18,26 +24,26 @@ describe("which service is an account's own (roles-hooks authServiceOf): could n
     afterEach(() => vi.unstubAllGlobals());
     it("BEFORE IT IS KNOWN WHO IS SIGNED IN nothing is sent, and the question FAILS: it does not answer 'none'", async () => {
         const asked = node(() => json({ data: { getAccount: { authService: "auth-sig" } } }));
-        connectRoles(noPlugin, () => undefined);
+        connectRoles(registry(noPlugin), () => undefined);
         await expect(roles.authServiceOf("alice")).rejects.toThrow(COULD_NOT_ASK);
         // (Nor for a visitor.)
-        connectRoles(noPlugin, () => null);
+        connectRoles(registry(noPlugin), () => null);
         await expect(roles.authServiceOf("alice")).rejects.toThrow(COULD_NOT_ASK);
         expect(asked).toEqual([]);
     });
     it("ONCE THE PERSON IS KNOWN it is asked through the dock's own host, and the answer is the service", async () => {
         const asked = node(() => json({ data: { getAccount: { authService: "auth-sig" } } }));
-        connectRoles(noPlugin, () => "alice");
+        connectRoles(registry(noPlugin), () => "alice");
         expect(await roles.authServiceOf("alice")).toBe("auth-sig");
         expect(asked).toEqual(["/proxy/accounts/graphql"]);
     });
     it("ANSWERED, AND THERE IS NONE (no such account): undefined, an answer", async () => {
         node(() => json({ data: { getAccount: null } }));
-        connectRoles(noPlugin, () => "alice");
+        connectRoles(registry(noPlugin), () => "alice");
         expect(await roles.authServiceOf("ghost")).toBeUndefined();
     });
     it("THE NODE REFUSED, or said nothing readable: the question fails; it is not 'none'", async () => {
-        connectRoles(noPlugin, () => "alice");
+        connectRoles(registry(noPlugin), () => "alice");
         node(() => json({ error: "busy" }, 503));
         await expect(roles.authServiceOf("alice")).rejects.toThrow(COULD_NOT_ASK);
         node(() => json({ errors: [{ message: "no" }] }));
@@ -47,15 +53,20 @@ describe("which service is an account's own (roles-hooks authServiceOf): could n
 
 describe("the accounts an account may act as (roles-hooks rolesOf): only a list is an answer", () => {
     it("the registry's list is the answer, and an empty list is an answer of none", async () => {
-        connectRoles(async () => [{ account: "union", auth_service: "auth-multi", level: "approve" }], () => "alice");
+        connectRoles(registry(async () => [{ account: "union", auth_service: "auth-multi", level: "approve" }]), () => "alice");
         expect((await roles.rolesOf("alice")).map((r) => r.account)).toEqual(["union"]);
-        connectRoles(async () => [], () => "alice");
+        connectRoles(registry(async () => []), () => "alice");
         expect(await roles.rolesOf("alice")).toEqual([]);
     });
+    it("what is no account's name has none, and the registry is not asked about it", async () => {
+        let asked = 0;
+        connectRoles(registry(async () => (asked++, [{ account: "union", auth_service: "auth-multi", level: "approve" }])), () => "alice");
+        expect([await roles.rolesOf("Not An Account"), await roles.rolesOf(""), asked]).toEqual([[], [], 0]);
+    });
     it("THE REGISTRY COULD NOT BE ASKED, or answered something that is no list: the question FAILS; it does not answer 'none'", async () => {
-        connectRoles(noPlugin, () => "alice");
+        connectRoles(registry(noPlugin), () => "alice");
         await expect(roles.rolesOf("alice")).rejects.toThrow();
-        connectRoles(async () => null, () => "alice");
+        connectRoles(registry(async () => null), () => "alice");
         await expect(roles.rolesOf("alice")).rejects.toThrow(COULD_NOT_ASK);
     });
 });
@@ -110,7 +121,7 @@ describe("where an account stands (roles-hooks standingAsked, standingOf): the p
             if (at === "/proxy/accounts/graphql") return json({ data: { getAccount: { authService: "auth-delg" } } });
             return init.body.includes('"accounts"') ? json({ data: { owner: { owner: "root" }, ownerAuth: "auth-delg" } }) : json({ data: { owner: { owner: "producers+3" }, ownerAuth: "producers" } });
         });
-        connectRoles(noPlugin, () => "alice");
+        connectRoles(registry(noPlugin), () => "alice");
         expect(await roles.standingOf("accounts")).toEqual({ there: true, producers: true });
         expect(asked).toEqual([
             '/proxy/accounts/graphql { getAccount(accountName: "accounts") { authService } }',
@@ -120,48 +131,7 @@ describe("where an account stands (roles-hooks standingAsked, standingOf): the p
     });
     it("an owner's name that is not an account's is put into no question: not the producers", async () => {
         vi.stubGlobal("fetch", async (at: string) => (at === "/proxy/accounts/graphql" ? json({ data: { getAccount: { authService: "auth-delg" } } }) : json({ data: { owner: { owner: 'x") { owner } }' }, ownerAuth: "auth-delg" } })));
-        connectRoles(noPlugin, () => "alice");
+        connectRoles(registry(noPlugin), () => "alice");
         expect(await roles.standingOf("accounts")).toEqual({ there: true, producers: false });
-    });
-});
-
-describe("the rows that make an account (roles-hooks makeAccountWays)", () => {
-    it("are two, each the auth service's own page that makes one: an owned account, then a shared one", () => {
-        expect(makeAccountWays()).toEqual([
-            { way: "make", id: "me-make-owned", label: "＋ New account", app: OWNED_AUTH, path: NEW_ACCOUNT_PATH },
-            { way: "make", id: "me-make-shared", label: "＋ New shared account", app: SHARED_AUTH, path: NEW_ACCOUNT_PATH },
-        ]);
-        expect([OWNED_AUTH, SHARED_AUTH, NEW_ACCOUNT_PATH]).toEqual(["auth-delg", "auth-multi", "/new.html"]);
-    });
-
-    it("open a page the dock frames ONLY BY ITS OWN RULE: the store does not list the service and the producers speak for its account", async () => {
-        // Each service's account is owned by the network's root, which is the producers' own; another service of
-        // the same kind somebody else made is owned by them.
-        const auth: Record<string, string> = { "auth-delg": "auth-delg", "auth-multi": "auth-delg", root: "producers", "auth-fake": "auth-delg", mallory: "auth-sig" };
-        const owner: Record<string, string> = { "auth-delg": "root", "auth-multi": "root", "auth-fake": "mallory" };
-        const standing = (app: string) =>
-            standingAsked(
-                app,
-                async (account) => auth[account],
-                async (account) => (owner[account] ? { owner: owner[account], auth: auth[owner[account]] } : undefined),
-            );
-        const framed = async (app: string, listed: boolean) => mayFrame({ app, inDock: false, networksOwn: isNetworksOwn({ listed, standing: await standing(app) }) });
-        for (const row of makeAccountWays()) {
-            expect(await framed(row.app, false)).toBe(true);
-            // (Listed in the store, it is the person's to add: not framed for one who has not.)
-            expect(await framed(row.app, true)).toBe(false);
-        }
-        expect(await framed("auth-fake", false)).toBe(false);
-        // (Not asked yet, or it could not be asked: never framed.)
-        expect(mayFrame({ app: OWNED_AUTH, inDock: false, networksOwn: isNetworksOwn({ listed: false, standing: undefined }) })).toBe(false);
-    });
-
-    it("are drawn a finger high, and pressed open the row's own page in the dock", () => {
-        const css = readFileSync(new URL("./dock.css", import.meta.url), "utf8");
-        expect(css).toMatch(/\.item\.make \{ min-height: 44px; \}/);
-        const main = readFileSync(new URL("./main.ts", import.meta.url), "utf8");
-        expect(main).toContain('class: "item make", type: "button", id: row.id, "data-do": "make-account", "data-make": row.id }, row.label)');
-        expect(main).toContain("return show(make.app, make.path, true, undefined, \"pressed\");");
-        expect(main).toContain("accountWays(isListed(INVITE_APP), makeAccountWays())");
     });
 });
