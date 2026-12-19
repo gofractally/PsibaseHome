@@ -12,6 +12,8 @@
 
 /** An account's name, and so a label of a host name: nothing else is made into an address. */
 import { type Approved, cleanApproved } from "./hosts-core";
+import { keptLayout } from "./launcher-kept";
+import type { Layout } from "./launcher-layout";
 
 const ACCOUNT = /^[a-z][a-z0-9-]{0,17}$/;
 export const isApp = (name: unknown): name is string => typeof name === "string" && ACCOUNT.test(name) && !name.endsWith("-");
@@ -251,6 +253,15 @@ export const welcomeOnStart = (pathname: string, search: string, who: string, ke
  */
 export const ownPagePaints = (known: { welcome: WelcomeKnown; storeSilent: boolean }): "ground" | "landing" => (known.welcome === "undecided" && !known.storeSilent ? "ground" : "landing");
 
+/**
+ * WHETHER THE STAGE STAYS PLAIN FOR AN APP THAT WAITS FOR THE STORE'S WORD (an address named it on a visit after the
+ * first: the store alone says whether it is still the account's). ONLY WHILE THE STORE HAS NEITHER ANSWERED NOR
+ * FAILED: a store that cannot be reached, or whose plugin could not start, never leaves the stage plain. The landing
+ * page is shown then, with the store's reason and "Try again" in the list's own place, and everything else of Home.
+ */
+export const waitsPlain = (known: { pending: boolean; appsRead: boolean; dockRead: boolean; storeFailed: boolean }): boolean =>
+    known.pending && known.appsRead && !known.dockRead && !known.storeFailed;
+
 /** The desk of `account`, made if there was none. */
 export const deskOf = (stored: Stored, account: string): Desk => (stored.desks[account] ??= fresh());
 
@@ -452,6 +463,13 @@ export interface HomeSettings {
      * (What the person ALLOWED is not here: it is a line of the supervisor's list, on this device.)
      */
     hostsRefused?: Approved;
+    /**
+     * THE HOME SCREEN AS THE PERSON ARRANGED IT (launcher-layout.ts): pages of apps and folders, in order; the same
+     * on every device of theirs. Absent: never arranged (every app on the first page, in the store's order). It is
+     * held to the apps the account has NOW each time it is shown (`reconcile`), and that is never written: only the
+     * person's own arranging is (main.ts `drawLauncher`, once when they are done).
+     */
+    launcher?: Layout;
 }
 /** Whether `app`'s page may bring up another app's approval page: the account's word; an app that is not named may. */
 export const mayAsk = (settings: Pick<HomeSettings, "asks"> | undefined, app: string): boolean => settings?.asks?.[app] ?? true;
@@ -501,6 +519,7 @@ export const cleanSettings = (values: Record<string, unknown>): Partial<HomeSett
     ...(cleanReach(values.media) ? { media: cleanReach(values.media) } : {}),
     ...(cleanReach(values.asks) ? { asks: cleanReach(values.asks) } : {}),
     ...(cleanApproved(values.hostsRefused, isApp) ? { hostsRefused: cleanApproved(values.hostsRefused, isApp) } : {}),
+    ...(keptLayout(values.launcher, isApp) ? { launcher: keptLayout(values.launcher, isApp) } : {}),
 });
 
 /**
@@ -670,13 +689,9 @@ export const makeFront = <Id>() => {
  * exists (the sign-in page, in its own words for it) ends the list of accounts to switch to; MAKING a new account
  * (the Invite app's first page) stands under a rule of its own, and is the only one of the two with a "＋". A
  * network without the Invite app has no way to make one here: no rule and no row.
- *
- * BEFORE BOTH, right under the accounts to switch to: the rows that make an account under an auth service (`make`:
- * roles-hooks.ts `makeAccountWays`, handed in), each the service's own page shown in the dock.
  */
-export type AccountWay = { way: "log-in"; label: string } | { way: "rule" } | { way: "create"; label: string } | { way: "make"; id: string; label: string; app: string; path: string };
-export const accountWays = (inviteListed: boolean, make: Extract<AccountWay, { way: "make" }>[] = []): AccountWay[] => [
-    ...make,
+export type AccountWay = { way: "log-in"; label: string } | { way: "rule" } | { way: "create"; label: string };
+export const accountWays = (inviteListed: boolean): AccountWay[] => [
     { way: "log-in", label: "Log in to another account" },
     ...(inviteListed ? ([{ way: "rule" }, { way: "create", label: "＋ Create a new account" }] satisfies AccountWay[]) : []),
 ];
