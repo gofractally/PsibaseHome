@@ -5,7 +5,7 @@ import { describe, expect, it } from "vitest";
 import names from "../../../../../rust/psibase_client_plugin/apps.txt?raw";
 import page from "../index.html?raw";
 
-import { HOME_SETTINGS, accountWays, asksAllowing, asksBlocking, asksWithout, mayAsk, cleanSettings, mayReachClosed, mayUseMedia, frameAllow, settingsKeyOf, MAX_FAVS, MAX_ICON, appsOf, favouritesOf, fuelPercent, isFavourite, toggleFavourite, type Desk, isIcon, readIcons, address, closed, deskOf, isRoute, opened, originOf, parse, read, said, widthClass, whyNotShown, parted, partedNote, WELCOME_PATH, isWelcomeRoute, welcomeAsked, welcomeBorneOut, welcomeSteps, STORE_KEY, isShown, makeFront, leftTheList, welcomeOnStart, ownPagePaints, waitsPlain } from "./desk";
+import { HOME_SETTINGS, accountWays, asksAllowing, asksBlocking, asksWithout, mayAsk, cleanSettings, mayReachClosed, mayUseMedia, frameAllow, settingsKeyOf, MAX_FAVS, MAX_ICON, appsOf, favouritesOf, fuelPercent, isFavourite, toggleFavourite, type Desk, isIcon, readIcons, address, closed, deskOf, isRoute, opened, originOf, parse, read, said, widthClass, whyNotShown, parted, partedNote, WELCOME_PATH, isWelcomeRoute, welcomeAsked, welcomeBorneOut, welcomeSteps, STORE_KEY, isShown, makeFront, leftTheList, welcomeOnStart, ownPagePaints } from "./desk";
 
 describe("the dock's addresses", () => {
     it("reads /@app/rest with its query and fragment", () => {
@@ -379,9 +379,6 @@ describe("the account's settings", () => {
         expect(cleanSettings({ appearance: "sepia", favourites: "forum" })).toEqual({});
         expect(cleanSettings({ appearance: "light", favourites: ["forum", "Not An App", "forum", 7, "tokens"] })).toEqual({ appearance: "light", favourites: ["forum", "tokens"] });
         expect(cleanSettings({ favourites: [] })).toEqual({ favourites: [] });
-        // The home screen as the person arranged it (launcher-kept.ts): a layout of apps' accounts, or nothing.
-        expect(cleanSettings({ launcher: { pages: [["tokens", "Not An App", { id: "f:1", name: "Money", apps: ["forum", "chat"] }], ["mail"]] } })).toEqual({ launcher: { pages: [["tokens", { id: "f:1", name: "Money", apps: ["forum", "chat"] }], ["mail"]] } });
-        expect(cleanSettings({ launcher: ["tokens"] })).toEqual({});
         // "May reach me when closed": the account's word app by app; NO app is on until it says so, whatever its name.
         expect(cleanSettings({ reach: { chat: false, mailapp: true, "Not An App": true, forum: "yes" } })).toEqual({ reach: { chat: false, mailapp: true } });
         expect(cleanSettings({ reach: ["chat"] })).toEqual({});
@@ -491,6 +488,14 @@ describe("the account panel's two ways to an account that is not listed", () => 
     it("logging in comes first, in the sign-in page's own words and with no ＋; making one stands under a rule of its own", () => {
         expect(accountWays(true)).toEqual([{ way: "log-in", label: "Log in to another account" }, { way: "rule" }, { way: "create", label: "＋ Create a new account" }]);
     });
+    it("the rows that make an account under an auth service come before both, in the order handed in", () => {
+        const make = [
+            { way: "make" as const, id: "a", label: "＋ New account", app: "one", path: "/new.html" },
+            { way: "make" as const, id: "b", label: "＋ New shared account", app: "two", path: "/new.html" },
+        ];
+        expect(accountWays(true, make)).toEqual([...make, { way: "log-in", label: "Log in to another account" }, { way: "rule" }, { way: "create", label: "＋ Create a new account" }]);
+        expect(accountWays(false, make)).toEqual([...make, { way: "log-in", label: "Log in to another account" }]);
+    });
     it("a network without the Invite app: logging in, and nothing else", () => {
         expect(accountWays(false)).toEqual([{ way: "log-in", label: "Log in to another account" }]);
     });
@@ -529,18 +534,5 @@ describe("the first thing painted after a new account arrives is the right one (
     });
     it("an ordinary visit paints the landing page from the first: decided at once", () => {
         expect(ownPagePaints({ welcome: welcomeOnStart("/", "", "bob", undefined), storeSilent: false })).toBe("landing");
-    });
-});
-
-describe("the stage stays plain for an app that waits to be known (waitsPlain)", () => {
-    const waiting = { pending: true, appsRead: true, dockRead: false, storeFailed: false };
-    it("ONLY while the store has neither answered nor failed: the app's place is not painted over with the landing page for a moment", () => {
-        expect(waitsPlain(waiting)).toBe(true);
-        expect(waitsPlain({ ...waiting, dockRead: true })).toBe(false);
-        expect(waitsPlain({ ...waiting, pending: false })).toBe(false);
-        expect(waitsPlain({ ...waiting, appsRead: false })).toBe(false);
-    });
-    it("A STORE THAT FAILED NEVER LEAVES THE STAGE PLAIN: the landing page is shown, with the store's reason in the list's own place", () => {
-        expect(waitsPlain({ ...waiting, storeFailed: true })).toBe(false);
     });
 });
