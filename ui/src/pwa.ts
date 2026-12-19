@@ -314,11 +314,10 @@ const drawOffer = () => {
 // NO NETWORK. The worker opens the shell from what it kept; the node cannot
 // say who is signed in, so the dock has nothing to show. That is said, over
 // the stage, in place of a browser's error page ("boot"). A connection lost
-// WHILE THE DOCK IS OPEN is not said here: its one sign is the dock's fuel
-// bar, which loses its green when the host says it is not connected
-// (main.ts `fuelLine`, host-link.ts); the pages that are open stay.
+// while the dock is open is said in one line under the bar ("later"); the
+// pages that are open stay.
 
-let offline: "no" | "boot" = "no";
+let offline: "no" | "boot" | "later" = "no";
 let probing: ReturnType<typeof setTimeout> | undefined;
 let probes = 0;
 /** Whether the node answers: a question that is never kept and never answered by the worker. */
@@ -329,9 +328,9 @@ const reachable = async () => {
         return false;
     }
 };
-const lost = async () => {
+const lost = async (when: "boot" | "later") => {
     if (offline !== "no" || (await reachable())) return;
-    offline = "boot";
+    offline = when;
     probes = 0;
     changed();
     again();
@@ -346,31 +345,37 @@ const again = () => {
 const back = async () => {
     if (offline === "no") return;
     if (!(await reachable())) return again();
+    const was = offline;
     offline = "no";
     // (The dock never started: it starts now, from the network.)
-    location.reload();
+    if (was === "boot") return location.reload();
+    changed();
 };
 const drawOffline = () => {
     const had = document.getElementById("pwa-offline");
     if (offline === "no") return void had?.remove();
-    if (had) return;
+    if (had?.dataset.when === offline) return;
+    had?.remove();
     document.body.append(
-        el(
-            "section",
-            { id: "pwa-offline", "data-when": "boot", role: "alert" },
-            el("h1", {}, "You are offline"),
-            el("p", {}, `${at.network} cannot be reached from this device right now. Your apps open again when the connection is back.`),
-            el("button", { class: "press", type: "button", "data-pwa": "retry" }, "Try again"),
-        ),
+        offline === "boot"
+            ? el(
+                  "section",
+                  { id: "pwa-offline", "data-when": "boot", role: "alert" },
+                  el("h1", {}, "You are offline"),
+                  el("p", {}, `${at.network} cannot be reached from this device right now. Your apps open again when the connection is back.`),
+                  el("button", { class: "press", type: "button", "data-pwa": "retry" }, "Try again"),
+              )
+            : el("div", { id: "pwa-offline", "data-when": "later", role: "status" }, "You are offline. What you do now may not go through."),
     );
 };
+window.addEventListener("offline", () => void lost("later"));
 window.addEventListener("online", () => void back());
 document.addEventListener("visibilitychange", () => {
     if (document.visibilityState === "visible" && offline !== "no") void back();
 });
 // (The node could not say who is signed in: perhaps there is no network.)
 void account.ready.then((answer) => {
-    if (answer === undefined) void lost();
+    if (answer === undefined) void lost("boot");
 });
 
 // ---------------------------------------------------------------------
