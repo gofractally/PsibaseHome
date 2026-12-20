@@ -102,13 +102,7 @@ const alsoOpen = async (device, app) => {
     await device.page.click("#net");
     await device.page.waitForSelector("#panel-net.open");
     // (The row's own press, sent to it directly: the panel is still sliding down when a pointer would be aimed at it.)
-    // (An app that is not open is not in the panel: "Home" there, and its icon on the home screen.)
-    const open = await device.page.evaluate((app) => {
-        const row = document.querySelector(`#panel-net.open [data-open="${app}"]`);
-        (row ?? document.querySelector('#panel-net.open [data-do="desktop"]')).click();
-        return !!row;
-    }, app);
-    if (!open) await device.page.locator(`#track .slot[data-key="${app}"] .launch`).click();
+    await device.page.evaluate((app) => document.querySelector(`#panel-net.open [data-open="${app}"]`).click(), app);
     return until(`${app} beside the first`, async () => appFrame(device, app));
 };
 
