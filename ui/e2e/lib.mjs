@@ -1,20 +1,13 @@
 // Shared by the dock's browser scripts: a visitor with a virtual passkey, the steps through sign-up, and what a
-// frame did.
-//   PSIBASE_HOST=<host> NODE_EXTRA_CA_CERTS=<ca.pem> [PLAYWRIGHT_CORE=<dir>] node <script>.mjs <port>
-// PLAYWRIGHT_CORE: a directory that holds node_modules/playwright-core (nothing is installed or downloaded), so that a
-// walk is run from where it is kept. Not set: found from this file's own folder upwards, as an import is (a walk run
-// from a flat copy beside a node_modules).
+// frame did. Run from a directory that holds node_modules/playwright-core.
+//   PSIBASE_HOST=<host> NODE_EXTRA_CA_CERTS=<ca.pem> node <script>.mjs <port>
 import fs from "node:fs";
 import https from "node:https";
 import os from "node:os";
 import path from "node:path";
 import tls from "node:tls";
 import { createHash } from "node:crypto";
-import { createRequire } from "node:module";
-
-// (Required, not imported: the one object every file of a run takes its browsers from, wherever each file is kept. A
-// file loaded before the walk that changes how a browser is launched, Vault/e2e/partitioned.mjs, changes this one.)
-const { chromium, webkit } = createRequire(process.env.PLAYWRIGHT_CORE ? path.join(process.env.PLAYWRIGHT_CORE, "/") : import.meta.url)("playwright-core");
+import { chromium, webkit } from "playwright-core";
 
 export const port = process.argv[2];
 if (!/^\d+$/.test(port ?? "")) {

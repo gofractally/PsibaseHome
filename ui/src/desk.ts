@@ -425,39 +425,17 @@ export type Parted = "agree" | "unknown" | "nobody" | "another";
 export const parted = (who: string | null, device: string | undefined): Parted => (!who || device === undefined ? "unknown" : device === who ? "agree" : device === "" ? "nobody" : "another");
 
 /**
- * THE DOCK COMES BACK BY ITSELF (gofractally/psibase#3208). The node was asked again who this page's host is entered
- * as, and this device's supervisor still does not say the dock's account `who` (`how`: "nobody" or "another").
- * `confirmed`: the node ANSWERED, and named `who`; false: it could not be asked. A browser that keeps a
- * framed page's storage apart has that state after every restart: what the frames under this page had stored is
- * gone, and the cookie and the sign-in pages' own records are not. Then the tab makes the round a sign-in ends
- * with, quietly (common-lib `account.returnQuietly`): it asks nothing, and comes straight back where a question
- * would be needed.
- *
- * - "by-itself": the node confirmed the account, NOBODY is on this device, and no such round was made for this
- *   account in this tab (`mark`, common-lib `account.returnedQuietlyAs`: none, or one that names another account).
- * - "note": the dock says it, with the one press, as before. ANOTHER ACCOUNT on this device is never put right
- *   unasked: who to continue as is the person's to say. And where the round WAS made for this account in this tab
- *   and the device still says nobody (`mark` names `who`), it is not made again: the round could not give what is
- *   missing without a question. The mark is let go as soon as the frame says the account (`account.returnSettled`).
- */
-export type ComesBack = "by-itself" | "note";
-export const comesBack = (how: Parted, confirmed: boolean, mark: string | null, who: string): ComesBack => (how === "nobody" && confirmed && mark !== who ? "by-itself" : "note");
-
-/**
  * The dock's words for an account whose two keepers differ, and the presses it offers: each a round as that account
- * at the network's sign-in page, at the top, which comes back to the dock's address as it is.
- *
- * - NOBODY ON THIS DEVICE (and the dock did not come back by itself, `comesBack`): a greeting and the one press.
- *   NO LINE EXPLAINS: `hint` is empty, and no paragraph is drawn in its place (`noteLines`). What the round asks
- *   for is the sign-in page's to say, where it asks for it.
- * - ANOTHER ACCOUNT ON THIS DEVICE: who to continue as is the person's to say, and both are offered.
+ * at the network's sign-in page, at the top, which comes back to the dock's address as it is. Where this device's
+ * supervisor holds nobody, that page knows no account here and asks for the name and then the account's own
+ * confirmation (its passkey): it takes no account's name from an address, and the dock does not pretend otherwise.
  */
 export const partedNote = (who: string, device: string): { said: string; hint: string; presses: { account: string; label: string }[] } =>
     device === ""
         ? {
-              said: "Welcome back",
-              hint: "",
-              presses: [{ account: who, label: `Sign in as ${who}` }],
+              said: `This browser cannot act as ${who} here yet.`,
+              hint: `You are signed in as ${who} on this network, but this browser has not signed in at this address (a sign-in is kept for each address, port included). Sign in here once: type ${who}, then confirm with your passkey. You come straight back.`,
+              presses: [{ account: who, label: `Sign in here as ${who}` }],
           }
         : {
               said: `This browser is signed in as ${device}, and this page as ${who}.`,
@@ -467,9 +445,6 @@ export const partedNote = (who: string, device: string): { said: string; hint: s
                   { account: device, label: `Continue as ${device}` },
               ],
           };
-
-/** THE NOTE'S PARAGRAPHS, in order: what is said, and the hint ONLY WHERE THERE IS ONE (an empty hint is not drawn, and no box holds its place). */
-export const noteLines = (words: { said: string; hint: string }): { text: string; hint: boolean }[] => [{ text: words.said, hint: false }, ...(words.hint ? [{ text: words.hint, hint: true }] : [])];
 
 /**
  * WHAT THE DOCK KEEPS AS THE ACCOUNT'S SETTINGS (common-lib `settings.ts`: a sealed file of the user's own, with a
@@ -573,52 +548,6 @@ export const cleanSettings = (values: Record<string, unknown>): Partial<HomeSett
 export const KEYS_APP = "supervisor";
 export const KEYS_NAME = "Account & keys";
 export const keysPage = (who: string) => `/sign-in.html?${new URLSearchParams({ step: "manage", app: "home", path: address(KEYS_APP), account: who })}`;
-
-/**
- * "ACCOUNT & KEYS" SAID ITS KEYS ARE NOT IN THE DOCK'S FRAME (`keys-not-here`; gofractally/psibase#3338): a browser
- * that keeps a framed origin's storage apart (WebKit, an installed app) shows that frame no session of the sign-in
- * pages, and neither does one whose session ran out. The page draws nothing there. WHAT THE DOCK DOES:
- *
- * - `nothing`: the word was not taken (`taken`: slot.ts `slotKeysNotHere`, which holds that it came from the one
- *   frame the dock opened as its keys view, at that page's origin, with the word of the dock's `keys-open`).
- * - `drop`: taken, and the person has gone elsewhere meanwhile (the view is not in front): the frame is taken away,
- *   nothing more; the view is made anew when it is asked for again. Nobody is taken from what they are looking at.
- * - `round`: taken, with the view in front. THE TAB GOES TO THAT PAGE'S OWN KEYS (common-lib `account.manage`, as
- *   where this device's supervisor is not entered as the dock's account), and THE WAY BACK IS THE PLACE THE PERSON
- *   WAS AT BEFORE (`back`): the dock's address from which the view was opened (`from`: the address the dock had
- *   when it put the view's own there), or the dock's first page where the address itself named the view (typed,
- *   loaded again: there is no place before). Never the view's own address: back there, the frame would say the
- *   same and the tab would leave again. The dock puts `back` in the place of the view's entry in the tab's history
- *   before it leaves, so that Back from that page is the place before too, and not the view.
- */
-export type KeysElsewhere = { does: "nothing" } | { does: "drop" } | { does: "round"; back: string };
-export const keysElsewhere = (heard: { taken: boolean; inFront: boolean; from: string | undefined }): KeysElsewhere => {
-    if (!heard.taken) return { does: "nothing" };
-    if (!heard.inFront) return { does: "drop" };
-    return { does: "round", back: keysBack(heard.from) };
-};
-/** The place before the keys view (`keysElsewhere`), for a round the person starts themselves too (the dock's line where the view did not come up). */
-export const keysBack = (from: string | undefined): string => (from !== undefined && isRoute(from) && placeInDock(from)?.app !== KEYS_APP ? from : "/");
-
-/**
- * THE DOCK'S OWN LINE ON THE STAGE WHILE "ACCOUNT & KEYS" IS NOT YET SHOWN (the owner: a wait shows progress). Only
- * for that view, in front, for an account whose device agrees:
- *
- * - `opening`: its frame is made and has not answered (`wait`), or the tab is on its way to that page's own keys
- *   (`going`): the line and a bar that moves. Nothing is offered: there is nothing to press.
- * - `failed`: the frame's page never answered (the slot is `silent`: slot.ts; the dock hears no other sign of a
- *   page that did not load in a frame of another origin). Said in words, with the way to the same keys on the
- *   sign-in page (the dock's own round, `keysBack`) and the press that makes the frame anew.
- * - undefined: no line (the view is shown, or its page left: the dock's cover says that).
- */
-export type KeysLine = { is: "opening"; said: string } | { is: "failed"; said: string; press: string; again: string };
-export const keysLine = (view: { inFront: boolean; going: boolean; cover: "wait" | "left" | "silent" | undefined; framed: boolean }): KeysLine | undefined => {
-    if (view.going) return { is: "opening", said: `Opening ${KEYS_NAME}` };
-    if (!view.inFront || !view.framed) return undefined;
-    if (view.cover === "wait") return { is: "opening", said: `Opening ${KEYS_NAME}` };
-    if (view.cover === "silent") return { is: "failed", said: `${KEYS_NAME} could not be opened here.`, press: "Open it on the sign-in page", again: "Try again" };
-    return undefined;
-};
 
 /**
  * THE HOSTS OF THIS NETWORK THAT KEEP AN ADDRESS OF THEIR OWN (the owner, 2026-12-17: "all apps need to be done within
