@@ -12,7 +12,6 @@
 //   - A SEND IN A ROLE, THE DOCK'S OWN SHEET (`approvalBody`; the words: roles-core.ts `approvalOf`): what "Approve"
 //     does, in a sentence over the list; the actions, named as the app that asked named them, set apart.
 //   - A SEND IN A ROLE, A LAYER'S OWN PAGE (`layerWords`): the title bar says whose page follows and what it asks about.
-//     Under it (`layerBody`): why the service asks, where its plugin said so, set apart as its own; then its page.
 //   - A SEND IN A ROLE THAT WAS REFUSED (`refusedBy`, `notAsked`, `refusalSaid`): the title is the dock's; the reason
 //     the account's service or its page gave is under it, set apart, with who gave it.
 //
@@ -72,19 +71,12 @@ export const hostQuestion = (el: El, at: HostAsked, held: boolean): Node[] => {
 
 /**
  * THE SHEET'S BODY: the dock's sentence of what "Approve" does, its line that says whose naming the list is, and the
- * list: every action on a line set apart as the app's own, its argument behind a closed "Details". UNDER AN ACTION
- * ANOTHER APP'S PLUGIN ADDED: the dock's own line of who added it (`added`), which is not the app's and not set apart.
+ * list: every action on a line set apart as the app's own, its argument behind a closed "Details".
  */
 export const approvalBody = (el: El, sheet: ApprovalSheet): Node[] => [
     el("p", { id: "ask-approve-says" }, sheet.says),
     el("small", { id: "ask-approve-named" }, sheet.named),
-    el(
-        "ol",
-        { id: "ask-approve-list", "aria-label": "What is sent" },
-        ...sheet.actions.map((action) =>
-            el("li", {}, el("span", { class: "what app-said" }, action.line), ...(action.added ? [el("small", { class: "added-by" }, action.added)] : []), el("details", {}, el("summary", {}, "Details"), el("code", {}, action.details))),
-        ),
-    ),
+    el("ol", { id: "ask-approve-list", "aria-label": "What is sent" }, ...sheet.actions.map((action) => el("li", {}, el("span", { class: "what app-said" }, action.line), el("details", {}, el("summary", {}, "Details"), el("code", {}, action.details))))),
 ];
 
 // ---------------------------------------------------------------------
@@ -99,21 +91,6 @@ export const layerWords = (at: { service: string; name: string; forWhom: string;
     app: namedApp(at.service, at.name),
     why: `What follows is @${at.service}'s own page. It asks for ${at.forWhom} about what ${namedApp(at.asker.app, at.asker.name)} wants to send · ${at.path}`,
 });
-
-/**
- * WHAT STANDS UNDER THAT TITLE BAR: the service's own page, in a frame of its own. WHERE ITS PLUGIN SAID WHY IT ASKS
- * (supervisor:roles `ask-page.reason`: what of the account's own keys it could not read, so that the send goes by
- * proposal), THOSE WORDS STAND OVER THE PAGE: the plugin's own and no word of the dock's, as text, set apart as
- * theirs. The title bar's sentence over them has said whose page follows. A reason that cannot be shown (`shownReason`)
- * is not drawn. `name`: the account as the dock names it.
- */
-export const layerBody = (el: El, at: { account: string; service: string; name: string; reason?: string | undefined }): Node[] => {
-    const why = shownReason(at.reason);
-    return [
-        ...(why === undefined ? [] : [el("blockquote", { class: "app-said", id: "ask-layer-reason" }, why)]),
-        el("iframe", { id: "ask-layer", title: `${at.service} asks for ${at.name}`, "data-account": at.account, "data-service": at.service }),
-    ];
-};
 
 // ---------------------------------------------------------------------
 // A SEND IN A ROLE THAT WAS REFUSED
