@@ -11,7 +11,7 @@ import { accountNamePattern, appNamePattern } from "../../../../shared-ui/lib/ac
 import { accountNumberFromString } from "../../../CommonApi/common/packages/common-lib/src/account-number";
 import { type Who, throughHome } from "./asks";
 import type { Watch } from "./hooks";
-import { type WorkingState, couldNotAsk, roleUse } from "./roles-core";
+import { type RoleKey, type WorkingState, couldNotAsk, roleKeysOf, roleUse } from "./roles-core";
 import { asked as firstOf } from "./watch";
 
 /**
@@ -62,6 +62,12 @@ export interface Action {
     method: string;
     /** The service's own packed argument. Never read by the dock; compared only for "the same". */
     data: unknown;
+    /**
+     * Only on what an app asked to send in a role, as the dock read it (submit-read.ts): THE APP WHOSE PLUGIN ADDED
+     * THIS ACTION, where that is another app than the one that sent. None: the sending app's own. The dock's own
+     * note, for its sheet (roles-core.ts `mustApprove`, `approvalOf`): no plugin and no page is handed it.
+     */
+    added?: string;
 }
 /**
  * AN AUTH SERVICE'S OWN ASK PAGE for a send as one of its accounts: the service, and the page of it. The dock puts
@@ -71,14 +77,21 @@ export interface Action {
 export interface AskPage {
     service: string;
     path: string;
+    /**
+     * WHY ITS PLUGIN ASKS, where it said so (supervisor:roles `ask-page.reason`): what of the account's own keys it
+     * could not read. The plugin's own words, as the supervisor's frame told them; the dock shows them over the page,
+     * set apart as the service's (approvals.ts `layerBody`), and writes none of them. None: it gave none.
+     */
+    reason?: string;
 }
 /**
  * WHAT A LAYER'S AUTH SERVICE ANSWERS (auth-plugin-contract.wit `wrap-answer`), and it is one of three: THE ACTIONS
  * ITS PARENT on the stack must send (the unwinding goes on); A SET OF KEYS and how many of them it takes (it ends
  * here, if the vault holds enough of them: the transaction is signed and goes out); or NO, with its reason. A
- * person's passkey account is 1 of 1; nothing about the bottom of the stack is special.
+ * person's passkey account is 1 of 1; nothing about the bottom of the stack is special. A KEY is the record the
+ * plugin answered (roles-core.ts `RoleKey`): the id of the code that checks it beside the key, never a name.
  */
-export type Answer = { parentActions: Action[] } | { keys: string[]; needed: number } | { refused: string };
+export type Answer = { parentActions: Action[] } | { keys: RoleKey[]; needed: number } | { refused: string };
 /** What `wrap` says: its answer at once (nothing to ask: the step passes without stopping), or the service's own page to ask on. */
 export type Wrap = { answer: Answer } | { page: AskPage };
 /** What an auth service's page is handed: the account it is asked about, its parent on the stack, and THE WHOLE of what the account is to send. */
@@ -163,10 +176,10 @@ export interface RolesHooks {
      * layer answered, and it goes out. `id`: the number the account in use's service gave what now waits there.
      */
     /** `answeredBy`: the layer whose auth service answered these actions (the one above the layer that signs); none where what the app sent is signed as it is. */
-    sign(person: string, actions: Action[], keys: string[], answeredBy: string | undefined): Promise<{ id: number }>;
+    sign(person: string, actions: Action[], keys: RoleKey[], answeredBy: string | undefined): Promise<{ id: number }>;
     /** THE VAULT: which of these keys it holds. */
     /** `account`: whose keys they are (the layer that answered them). */
-    vaultHolds(keys: string[], account: string, person: string): Promise<string[]>;
+    vaultHolds(keys: RoleKey[], account: string, person: string): Promise<RoleKey[]>;
     /** THE HOST'S OPTIONAL QUESTION: what is waiting that `app` sent as `account`. */
     sentAndWaiting(account: string, app: string): Promise<Waiting[]>;
 }
@@ -360,9 +373,13 @@ export const roles: RolesHooks = {
         const got = (await request("roles-wrap", { account, ...(parent ? { parent } : {}), actions: actions.map(wire), ...(said === undefined ? {} : { said }) })) as { service?: unknown; answer?: Record<string, unknown> } | undefined;
         const answer = got?.answer;
         if (!got || typeof got.service !== "string" || !answer) throw new Error("no answer");
-        if (answer.kind === "ask" && typeof answer.path === "string") return { page: { service: got.service, path: answer.path } };
+        // (WHY IT ASKS goes with its page, where its plugin said so: text, and not empty. Anything else is no reason.)
+        if (answer.kind === "ask" && typeof answer.path === "string") return { page: { service: got.service, path: answer.path, ...(typeof answer.reason === "string" && answer.reason ? { reason: answer.reason } : {}) } };
         if (answer.kind === "parent-actions" && Array.isArray(answer.actions)) return { answer: { parentActions: (answer.actions as Action[]).map((a) => ({ sender: "", service: a.service, method: a.method, data: a.data })) } };
-        if (answer.kind === "keys" && Array.isArray(answer.keys) && typeof answer.needed === "number") return { answer: { keys: (answer.keys as { service: string; data: string }[]).map((k) => `${k.service}:${k.data}`), needed: answer.needed } };
+        // (A set of keys is carried as the records it came as, the id of each key's checker beside the key. One that
+        // cannot be read as that is no set of keys, and is refused as any answer that cannot be read: below.)
+        const keys = answer.kind === "keys" && typeof answer.needed === "number" ? roleKeysOf(answer.keys) : undefined;
+        if (keys) return { answer: { keys, needed: answer.needed as number } };
         return { answer: { refused: typeof answer.reason === "string" ? answer.reason : "" } };
     },
     // THE SERVICE'S OWN PAGE, at its own address, in the frame the dock made. It is told the whole when it says it
