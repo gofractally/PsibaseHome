@@ -5,7 +5,7 @@ import { describe, expect, it } from "vitest";
 import names from "../../../../../rust/psibase_client_plugin/apps.txt?raw";
 import page from "../index.html?raw";
 
-import { HOME_SETTINGS, accountWays, asksAllowing, asksBlocking, asksWithout, mayAsk, cleanSettings, mayReachClosed, mayUseMedia, frameAllow, settingsKeyOf, MAX_FAVS, MAX_ICON, appsOf, fuelPercent, isIcon, readIcons, address, closed, deskOf, isRoute, opened, originOf, parse, read, said, widthClass, whyNotShown, parted, partedNote, WELCOME_PATH, isWelcomeRoute, welcomeAsked, welcomeBorneOut, welcomeSteps, STORE_KEY, isShown, makeFront, leftTheList, welcomeOnStart, ownPagePaints, waitsPlain, welcomeLater, welcomeUnderWay, waitingWelcomeFires, borneOutWelcomeDoes } from "./desk";
+import { comesBack, HOME_SETTINGS, accountWays, asksAllowing, asksBlocking, asksWithout, mayAsk, cleanSettings, mayReachClosed, mayUseMedia, frameAllow, settingsKeyOf, MAX_FAVS, MAX_ICON, appsOf, fuelPercent, isIcon, readIcons, address, closed, deskOf, isRoute, opened, originOf, parse, read, said, widthClass, whyNotShown, parted, partedNote, noteLines, WELCOME_PATH, isWelcomeRoute, welcomeAsked, welcomeBorneOut, welcomeSteps, STORE_KEY, isShown, makeFront, leftTheList, welcomeOnStart, ownPagePaints, waitsPlain, welcomeLater, welcomeUnderWay, waitingWelcomeFires, borneOutWelcomeDoes } from "./desk";
 
 describe("the dock's addresses", () => {
     it("reads /@app/rest with its query and fragment", () => {
@@ -141,17 +141,25 @@ describe("THE DOCK'S ACCOUNT BY ITS TWO KEEPERS: the node's session and this dev
     it("this device's supervisor is entered as somebody else", () => {
         expect(parted("alice", "bob")).toBe("another");
     });
-    it("the note names the account and offers the one press; for two accounts, both", () => {
+    it("nobody on this device: the note greets, offers the one press as the account and explains nothing; for two accounts it names both and offers both", () => {
         const nobody = partedNote("alice", "");
-        expect(nobody.said).toContain("alice");
-        expect(nobody.presses).toEqual([{ account: "alice", label: "Sign in here as alice" }]);
-        // (It says what the round will ask: the sign-in page takes no name from an address.)
-        expect(nobody.hint).toContain("type alice");
+        expect(nobody.said).toBe("Welcome back");
+        expect(nobody.hint).toBe("");
+        expect(nobody.presses).toEqual([{ account: "alice", label: "Sign in as alice" }]);
         const another = partedNote("alice", "bob");
         expect(another.said).toContain("alice");
         expect(another.said).toContain("bob");
         expect(another.presses.map((p) => p.account)).toEqual(["alice", "bob"]);
         expect(another.presses.map((p) => p.label)).toEqual(["Continue as alice", "Continue as bob"]);
+    });
+    it("no paragraph is drawn for a hint that is not there, and one is for a hint that is", () => {
+        expect(noteLines(partedNote("alice", ""))).toEqual([{ text: "Welcome back", hint: false }]);
+        const another = partedNote("alice", "bob");
+        expect(another.hint).not.toBe("");
+        expect(noteLines(another)).toEqual([
+            { text: another.said, hint: false },
+            { text: another.hint, hint: true },
+        ]);
     });
 });
 
@@ -278,6 +286,74 @@ describe('"Account & keys" in the dock\'s frame (`keysPage`, `keysMayGo`)', asyn
             null,
         ])
             expect(keysMayGo(no, where)).toBe(false);
+    });
+});
+
+// "ACCOUNT & KEYS" SAID ITS KEYS ARE NOT IN THE DOCK'S FRAME (gofractally/psibase#3338): in a browser that keeps a
+// framed origin's storage apart the sign-in page, framed, found no session and drew its first form there. It now
+// draws nothing and says `keys-not-here`; this is what the dock does with that word.
+describe('"Account & keys" whose keys are not in the dock\'s frame (`keysElsewhere`, `keysBack`, `keysLine`)', async () => {
+    const { keysBack, keysElsewhere, keysLine } = await import("./desk");
+    const FROM = "/@forum/c/general?sort=new#invite";
+
+    it("from the keys frame, in front: the tab goes to that page's own keys, and the way back is the place the person was at before", () => {
+        // FAULT: the way back is the view's own address; back there its frame says the same and the tab leaves again.
+        expect(keysElsewhere({ taken: true, inFront: true, from: FROM })).toEqual({ does: "round", back: FROM });
+    });
+
+    it("from another frame or origin, or with another word (not taken): nothing", () => {
+        // FAULT: any page in any slot of the dock can send the tab to the sign-in page.
+        expect(keysElsewhere({ taken: false, inFront: true, from: FROM })).toEqual({ does: "nothing" });
+    });
+
+    it("the person has gone elsewhere meanwhile: the frame is taken away, and nobody is taken from what they are looking at", () => {
+        // FAULT: the tab leaves the app the person went on to.
+        expect(keysElsewhere({ taken: true, inFront: false, from: FROM })).toEqual({ does: "drop" });
+    });
+
+    it("the address itself named the view (typed, loaded again): there is no place before, and the way back is the dock's first page", () => {
+        // FAULT: the way back is nothing, or the view's own address.
+        expect(keysBack(undefined)).toBe("/");
+    });
+
+    it("the place before is never the view's own address, nor anything that is not a place of the dock", () => {
+        // FAULT: an address of the view (another path under it) is the way back, and Back from the sign-in page is the view again.
+        expect(keysBack("/@supervisor/anything?x=1")).toBe("/");
+        // FAULT: what is not a path of the dock's own is put in the tab's history and handed to the sign-in page.
+        expect(keysBack("//elsewhere.example/@forum/")).toBe("/");
+    });
+
+    it("the dock's own places are the way back as they are: an app's, Settings, the first page", () => {
+        // FAULT: only an app's place counts, and the person comes back to the first page from anywhere else.
+        expect(["/#settings", "/", "/@tokens/"].map(keysBack)).toEqual(["/#settings", "/", "/@tokens/"]);
+    });
+
+    const view = { inFront: true, going: false, cover: "wait" as const, framed: true };
+
+    it("the line says the view is opening, with nothing to press, from the making of its frame until the page answers", () => {
+        // FAULT: the stage is plain ground while the view loads (a wait with no progress).
+        expect(keysLine(view)).toEqual({ is: "opening", said: "Opening Account & keys" });
+    });
+
+    it("and while the tab is on its way to the keys' own page, whatever is in front by then", () => {
+        // FAULT: the line goes with the frame, and the stage says nothing until the tab has left.
+        expect(keysLine({ inFront: false, going: true, cover: undefined, framed: false })).toEqual({ is: "opening", said: "Opening Account & keys" });
+    });
+
+    it("the frame's page never answered: said in words, with the way to the same keys on the sign-in page and the press that tries again", () => {
+        // FAULT: the bar moves for good over a page that did not load.
+        expect(keysLine({ ...view, cover: "silent" })).toEqual({ is: "failed", said: "Account & keys could not be opened here.", press: "Open it on the sign-in page", again: "Try again" });
+    });
+
+    it("no line once the view is shown, nor over another app, nor where its page left (the dock's cover says that)", () => {
+        // FAULT: the line stays over the keys the person is reading.
+        expect(keysLine({ ...view, cover: undefined })).toBeUndefined();
+        // FAULT: the line is drawn over whatever app is in front while the view loads behind it.
+        expect(keysLine({ ...view, inFront: false })).toBeUndefined();
+        // FAULT: two things are said of a page that left: the dock's cover with its press, and this line.
+        expect(keysLine({ ...view, cover: "left" })).toBeUndefined();
+        // FAULT: the line is drawn for a view that has no frame (the device's supervisor is not the dock's account).
+        expect(keysLine({ ...view, framed: false })).toBeUndefined();
     });
 });
 
@@ -578,5 +654,24 @@ describe("the stage stays plain for an app that waits to be known (waitsPlain)",
     });
     it("A STORE THAT FAILED NEVER LEAVES THE STAGE PLAIN: the landing page is shown, with the store's reason in the list's own place", () => {
         expect(waitsPlain({ ...waiting, storeFailed: true })).toBe(false);
+    });
+});
+
+describe("whether the dock comes back by itself where the node, asked again, names its account and this device's supervisor does not say it (gofractally/psibase#3208)", () => {
+    it("the node CONFIRMED the account, NOBODY is on the device and no round was made in this tab: the tab makes the quiet round by itself", () => {
+        expect(comesBack("nobody", true, null, "alice4")).toBe("by-itself");
+    });
+    it("the node COULD NOT BE ASKED: nothing is started on what it said before; the note", () => {
+        expect(comesBack("nobody", false, null, "alice4")).toBe("note");
+    });
+    it("THE MARK NAMES THIS ACCOUNT (the round was made in this tab and the device still says nobody): no second try, the note as before", () => {
+        expect(comesBack("nobody", true, "alice4", "alice4")).toBe("note");
+    });
+    it("the mark names ANOTHER account (a round made in this tab for whoever was here before): it does not hold this account's round back", () => {
+        expect(comesBack("nobody", true, "bob5", "alice4")).toBe("by-itself");
+        expect(comesBack("nobody", true, "alice", "alice4")).toBe("by-itself");
+    });
+    it("ANOTHER ACCOUNT on the device is never put right unasked, whatever the mark says: who to continue as is the person's to say", () => {
+        for (const mark of [null, "alice4", "bob5"]) expect(comesBack("another", true, mark, "alice4"), String(mark)).toBe("note");
     });
 });
