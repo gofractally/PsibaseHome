@@ -7,9 +7,10 @@
 // Home's page; a press anywhere else takes it down and notes nothing. Nothing else follows from a press here.
 //
 // THE STATES (a fragment of the address):
-//   #account-menu        one account's ordinary menu: the ways to another account, and no shared account
+//   #account-menu        one account's ordinary menu: its fuel, the wallet, the ways to another account, and no
+//                        shared account
 //   #account-menu-long   a person with four more accounts on this device and nine shared accounts
-import { PROFILE_APP } from "./asks";
+import { FUEL_APP, INVITE_APP, PROFILE_APP, WALLET_APP } from "./asks";
 import { accountWays } from "./desk";
 import { dummy } from "./hooks-dummy";
 import { roleRowLabel, roleRowWords, rolesDrawn, rowsListed } from "./roles-core";
@@ -60,6 +61,10 @@ export const accountMenuState = (hash: string, el: El, mark: Mark): void => {
     const long = Boolean(state[1]);
     const who = dummy.data.account;
     const acct = (name: string) => el("span", { class: "acct" }, `@${name}`);
+    const percent = Math.round((Number(dummy.data.fuel.balance) / Number(dummy.data.fuel.capacity)) * 100);
+    const filled = el("i");
+    filled.style.width = `${percent}%`;
+    const held = dummy.data.money[dummy.data.fuel.token];
     const drawn = rolesDrawn<Role>({ answer: long ? SHARED : [] });
     const listed = drawn.draw === "rows" ? rowsListed(drawn.rows, nameOf) : undefined;
     const menu = el(
@@ -67,11 +72,23 @@ export const accountMenuState = (hash: string, el: El, mark: Mark): void => {
         { id: "panel-me", class: "panel open", "aria-label": "Your account" },
         el("div", { class: "item", id: "me-who" }, mark(who, who, "avatar big"), el("div", {}, el("b", {}, acct(who)), el("small", {}, "Signed in, for every app here"))),
         el("div", { class: "rule" }),
+        el(
+            "button",
+            { class: "item fuel-row", type: "button", id: "me-fuel", "data-open": FUEL_APP, title: "Opens Resources" },
+            el("div", { class: "line" }, el("span", {}, "Fuel ", el("span", { class: "dim", id: "fuel-percent" }, `${percent}%`)), el("span", { class: "dim" }, "Get resources ›")),
+            el("span", { class: "fuel", title: `Fuel: ${percent}%` }, filled),
+        ),
+        el("button", { class: "item", type: "button", id: "me-money", "data-open": WALLET_APP }, el("span", { class: "name" }, held ? `${held.amount} ${held.label}` : " "), el("span", { class: "grow" }), el("span", { class: "dim" }, "Wallet ›")),
+        el("div", { class: "rule" }),
         ...(long ? [el("div", { class: "head" }, el("span", {}, "Switch account")), ...OTHERS.map((name) => el("button", { class: "item", type: "button", "data-switch": name }, mark(name, name, "avatar"), acct(name)))] : []),
-        ...accountWays(makeAccountWays()).map((row) =>
-            row.way === "make"
-                ? el("button", { class: "item make", type: "button", id: row.id, "data-do": "make-account", "data-make": row.id }, row.label)
-                : el("button", { class: "item dim", type: "button", "data-do": "switch" }, row.label),
+        ...accountWays(true, makeAccountWays()).map((row) =>
+            row.way === "rule"
+                ? el("div", { class: "rule" })
+                : row.way === "make"
+                  ? el("button", { class: "item make", type: "button", id: row.id, "data-do": "make-account", "data-make": row.id }, row.label)
+                  : row.way === "log-in"
+                    ? el("button", { class: "item dim", type: "button", "data-do": "switch" }, row.label)
+                    : el("button", { class: "item dim", type: "button", id: "me-new-account", "data-open": INVITE_APP, "data-path": "/" }, row.label),
         ),
         el("div", { class: "rule" }),
         el("div", { class: "head" }, el("span", {}, "Roles")),

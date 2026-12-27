@@ -1,5 +1,5 @@
 // HOW THE DOCK'S PAGE (main.ts) USES THE OPEN APPS, THE PANEL AND THE STARS OF BEFORE. main.ts is the page itself and
-// is not loaded here: it is read, as own-address.test.ts reads it. What open-apps.ts, net-panel.ts
+// is not loaded here: it is read, as website.test.ts and own-address.test.ts read it. What open-apps.ts, net-panel.ts
 // and starred.ts do is held by their own tests; here, that the page hands them what is its own and goes through them.
 import { readFileSync } from "node:fs";
 import { describe, expect, it } from "vitest";
@@ -49,7 +49,7 @@ describe("a close, in the page", () => {
     });
     it("what is on top of the stage for the app goes first, as for an app that left the list: one function for both", () => {
         expect(handed).toContain("dropOnTop((other) => other === app);");
-        expect(body("dropGone")).toContain("dropOnTop((app) => !mayShow(app));");
+        expect(body("dropGone")).toContain("dropOnTop((app) => goes.onTop.includes(app));");
         const onTop = body("dropOnTop");
         expect(onTop).toContain("if (asking && (gone(asking.app) || gone(asking.askerApp))) endAsking(true);");
         expect(onTop).toContain("if ((wanted && gone(wanted.app)) || (outside && gone(outside.app))) closeOutside();");
@@ -71,7 +71,7 @@ describe("a close, in the page", () => {
 describe("an app that left the account's list", () => {
     it("its frame is taken away by the function a close uses, and the page holds no copy of it", () => {
         const gone = body("dropGone");
-        expect(gone).toContain("for (const app of gone) opens.drop(app);");
+        expect(gone).toContain("for (const app of goes.frames) opens.drop(app);");
         expect(gone).not.toMatch(/frames\.delete|titles\.delete|heights\.delete|greeted\.delete|\.remove\(\)/);
     });
 });

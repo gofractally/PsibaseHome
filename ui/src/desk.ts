@@ -87,48 +87,25 @@ export interface Desk {
 export const STORE_KEY = "home.desk.v1";
 type Stored = { v: 1; desks: Record<string, Desk> };
 
-/**
- * A RECORD BY NAME THAT HOLDS ONLY WHAT IS PUT INTO IT (the key is an app's or an account's name). It carries no
- * member by itself, so reading it by a name gives what was kept under that name, or nothing: a plain `{}` carries
- * `constructor`, `toString` and the like, and a name every object carries by itself is no entry. Every record of this
- * file that the dock reads by a name is made here: the desks, a desk's places, the icons the apps told.
- */
-const byName = <T>(): Record<string, T> => Object.create(null) as Record<string, T>;
-/** An entry of a record that was HANDED IN (the settings as read, what a caller holds): only one of ITS OWN, for the same reason. */
-const entryOf = <T>(record: Readonly<Record<string, T>> | undefined, name: string): T | undefined =>
-    record !== undefined && Object.prototype.hasOwnProperty.call(record, name) ? record[name] : undefined;
-
-/** A desk with nothing on it: a new one, and nobody's (main.ts, where no account is in use). */
-export const emptyDesk = (): Desk => ({ open: [], routes: byName<string>() });
-
-/**
- * WHOSE A DESK IS, as it is kept: a person's own, under their account; and, APART FROM IT, the one they keep while
- * they act as a role, under `<person>/roles/<role>` (roles-core.ts `settingsSlot`: the same place the arrangement of
- * the home screen is kept under). What a person has open as themselves, and where, is not what they have as a role.
- */
-const isDeskName = (name: string): boolean => {
-    const [person, roles, role, ...more] = name.split("/");
-    return isApp(person) && (roles === undefined || (roles === "roles" && role !== undefined && isApp(role) && !more.length));
-};
+const fresh = (): Desk => ({ open: [], routes: {} });
 
 /** What is kept, as read: anything that is not what this file writes is left out. */
 export const read = (text: string | null): Stored => {
-    const stored: Stored = { v: 1, desks: byName<Desk>() };
+    const stored: Stored = { v: 1, desks: {} };
     try {
         const raw = JSON.parse(text ?? "null") as { v?: unknown; desks?: unknown } | null;
         if (!raw || raw.v !== 1 || typeof raw.desks !== "object" || raw.desks === null) return stored;
         for (const [account, kept] of Object.entries(raw.desks as Record<string, Partial<Desk> | null>)) {
-            if (!isDeskName(account) || !kept) continue;
-            const desk = emptyDesk();
+            if (!isApp(account) || !kept) continue;
+            const desk = fresh();
             if (Array.isArray(kept.open)) desk.open = [...new Set(kept.open.filter(isApp))];
             if (kept.routes && typeof kept.routes === "object")
                 for (const [app, path] of Object.entries(kept.routes)) if (isApp(app) && isRoute(path)) desk.routes[app] = path;
             if (Array.isArray(kept.favs)) desk.favs = [...new Set(kept.favs.filter(isApp))].slice(0, MAX_FAVS);
             const welcome = kept.welcome as Partial<Welcome> | undefined;
-            // (The step it stands at, held to the itinerary there is now, and whether it waits: nothing else of what
-            // was kept is read. One kept when the itinerary was longer is not kept where it stood past its end.)
-            if (welcome && typeof welcome === "object" && Number.isInteger(welcome.at) && welcome.at! >= 0 && welcome.at! <= WELCOME_APPS.length)
-                desk.welcome = { at: welcome.at!, ...(welcome.later === true ? { later: true as const } : {}) };
+            // (An inviter is kept only with the invite it was checked by: `welcomeAsked`.)
+            if (welcome && typeof welcome === "object" && (welcome.inviter === "" || (isApp(welcome.inviter) && isInviteId(welcome.invite))) && Number.isInteger(welcome.at) && welcome.at! >= 0 && welcome.at! <= WELCOME_APPS.length)
+                desk.welcome = { ...(welcome.inviter ? { inviter: welcome.inviter, at: welcome.at!, invite: welcome.invite } : { inviter: "", at: welcome.at! }), ...(welcome.later === true ? { later: true as const } : {}) };
             stored.desks[account] = desk;
         }
     } catch {
@@ -140,18 +117,21 @@ export const read = (text: string | null): Stored => {
 /**
  * THE WELCOME OF A NEW ACCOUNT: an itinerary of the dock's own. A list of steps, each ONE APP'S OWN PAGE at a fixed
  * path (`WELCOME_PATH`), shown one after the other in the stage, and after the last the dock's own landing page.
- * Each page asks its one question as the account (Profile: a name and a picture) and, whatever was answered, asks
- * the dock for Home (`dock.open("home")`, what a link to Home is): from the app the itinerary stands at, that is
- * "this step is done" and the dock goes on.
+ * Each page asks its one question as the account (Profile: a name and a picture; Contacts: the inviter as a contact;
+ * Favor: good will to the inviter) and, whatever was answered, asks the dock for Home (`dock.open("home")`, what a
+ * link to Home is): from the app the itinerary stands at, that is "this step is done" and the dock goes on.
  *
  * Kept with the account's desk, on this device: the first time an app is opened as an account the dock sends the
  * tab through the sign-in page and back ("Open <App> as <you>"), and the itinerary goes on where it was.
  *
- * IT NAMES NOBODY: who invited the account, if anybody did, is not the dock's to say, and no page is handed a name.
- * `at`: the step it stands at.
+ * `inviter`: who invited the account; "": nobody the dock knows of (an account the person made for themselves), and
+ * then only the steps that need no inviter are shown. `at`: the step it stands at.
  */
 export interface Welcome {
+    inviter: string;
     at: number;
+    /** The invite that made the account (its id as its link writes it), when `inviter` is named: what the claim is checked by. */
+    invite?: string;
     /**
      * THE NEW ACCOUNT WAS ON ITS WAY SOMEWHERE (`nextAsked`): it was taken there, and the welcome waits. It is offered
      * the next time the person is at the dock's own page, and until then nothing the person does ends it.
@@ -170,18 +150,6 @@ export const welcomeLater = (welcome: Welcome): Welcome => ({ ...welcome, later:
 export const welcomeUnderWay = (welcome: Welcome | undefined): boolean => welcome !== undefined && welcome.later !== true;
 
 /**
- * THE PERSON LEFT THE WELCOME, or it is done (the bar's Home, Settings, an app of their own choosing, Back; the last
- * step): one that is under way is OVER, and nothing of it is kept on the desk. One that only WAITS (`later`) is not
- * ended by where the person goes meanwhile. Says whether one ended: the caller then takes every app off its welcome
- * page (main.ts `endWelcome`).
- */
-export const welcomeEnds = (desk: Desk): boolean => {
-    if (!desk.welcome || desk.welcome.later) return false;
-    delete desk.welcome;
-    return true;
-};
-
-/**
  * WHETHER THE WELCOME THAT WAITS IS OFFERED AT THIS PLACE (`later`: it waits for the next time the person is at the
  * dock's own page). THAT PAGE IS THE DOCK'S FIRST PAGE, AND SETTINGS IS NOT IT. Settings stands at the dock's own
  * address with a fragment (settings-core.ts `settingsAt`; `place.settings`: the address is that), with no app in
@@ -193,11 +161,21 @@ export const welcomeEnds = (desk: Desk): boolean => {
 export const waitingWelcomeFires = (welcome: Welcome | undefined, place: { settings: boolean }): boolean => welcome?.later === true && !place.settings;
 
 /**
- * THE WELCOME AN ARRIVAL KEEPS (`asked`: what its address asked for, `welcomeAsked`). The account was on its way
- * somewhere (`next`: `nextAsked`, `nextKept`) and is taken there: the welcome waits for the dock's own first page.
- * It was going nowhere: the welcome as asked, whose first step is shown now.
+ * WHAT AN ARRIVAL'S WELCOME DOES ONCE THE INVITE'S RECORD HAS BORNE IT OUT, at the place the person is BY THEN: the
+ * record is read after the page is up, and they may have gone somewhere meanwhile.
+ * - "wait": the account was on its way somewhere (`next`) and was taken there. Or the person is AT SETTINGS
+ *   (`settings`: the dock's own address with a fragment, no app in front): they asked for Settings, and are not
+ *   shown a welcome over it (gofractally/psibase#3293). Kept (`welcomeLater`), and offered at the first page.
+ * - "start": at the dock's own first page, with no app in front: its first step is shown now.
+ * - "nothing": a welcome is kept already (`kept`); or an app is in front (`active`: they went there themselves), or
+ *   the address is not the dock's own. None is kept then, as it never was.
  */
-export const arrivalWelcome = (asked: Welcome, next: boolean): Welcome => (next ? welcomeLater(asked) : asked);
+export const borneOutWelcomeDoes = (at: { kept: boolean; next: boolean; active: boolean; pathname: string; settings: boolean }): "start" | "wait" | "nothing" => {
+    if (at.kept) return "nothing";
+    if (at.next) return "wait";
+    if (at.active || at.pathname !== "/") return "nothing";
+    return at.settings ? "wait" : "start";
+};
 
 /** The app `home` names in a destination: the dock itself, whose own address says which app and where. */
 const DOCK = "home";
@@ -206,7 +184,7 @@ const MAX_NEXT = 1536;
 
 /**
  * WHERE THE NEW ACCOUNT WAS GOING before it signed up: the arrival's `next=<app>/<page in the app>` (one value of the
- * query; the node's sign-up service kept it with the sign-up). `home/@<app>/<page>` is an
+ * query; the node's sign-up service kept it with the sign-up, Invite `arrival.ts`). `home/@<app>/<page>` is an
  * address of the dock's own: the app and the page it names. Anything else that is not an app and a route: nothing.
  *
  * An address is anybody's to write, and this one gets what any address of the dock's gets: `show`, which opens only
@@ -218,8 +196,8 @@ export const nextAsked = (search: string): (Place & { key?: string }) | undefine
 
 /**
  * The same for A PLACE OF THE DOCK'S OWN THAT THIS TAB KEPT when it sent the visitor away to sign in
- * (kept-fragment.ts `keptPlaceOf`): where somebody new was going, when the arrival's address says nothing of it
- * (whatever made the account knew no destination for it).
+ * (kept-fragment.ts `keptPlaceOf`): where somebody new was going, when the invitation that made their account says
+ * nothing of it (a person's invitation: the sign-up service knows no destination for it).
  */
 export const nextKept = (place: string | undefined): (Place & { key?: string }) | undefined => (place === undefined ? undefined : nextOf(`${DOCK}${place}`));
 
@@ -234,30 +212,65 @@ const nextOf = (next: string | null): (Place & { key?: string }) | undefined => 
     return place ? { ...place, key: m[2] } : undefined;
 };
 
+/** An invite's id as its link writes it (`invite.<network>/i/<id>`): a 32-bit number in base 36. */
+export const isInviteId = (text: unknown): text is string => typeof text === "string" && /^[0-9a-z]{1,7}$/.test(text) && parseInt(text, 36) <= 0xffffffff;
+
 /** The path every app of the itinerary serves its welcome page at. The dock makes the address; no app names it. */
 export const WELCOME_PATH = "/welcome.html";
-/** The apps of the itinerary, in its order. */
-const WELCOME_APPS: readonly string[] = ["profiles"];
+/** The apps of the itinerary, in its order, and whether each one's question is about the inviter. */
+const WELCOME_APPS: readonly { app: string; aboutInviter: boolean }[] = [
+    { app: "profiles", aboutInviter: false },
+    { app: "contacts", aboutInviter: true },
+    { app: "favor", aboutInviter: true },
+];
 
-/** The steps, of the apps the account has (`installed`): an app that is not among them is left out. */
-export const welcomeSteps = (installed: readonly string[]): Place[] => WELCOME_APPS.filter((app) => installed.includes(app)).map((app) => ({ app, path: WELCOME_PATH }));
+/**
+ * The steps for an account that `inviter` invited ("": nobody known), of the apps this network has: an app that is
+ * not installed is left out, and so is a question about the inviter when there is none.
+ */
+export const welcomeSteps = (inviter: string, installed: readonly string[], invite?: string): Place[] => {
+    const named = isApp(inviter) && isInviteId(invite);
+    return WELCOME_APPS.filter((step) => installed.includes(step.app) && (!step.aboutInviter || named)).map((step) => ({
+        app: step.app,
+        path: named ? `${WELCOME_PATH}?inviter=${inviter}&invite=${invite}` : WELCOME_PATH,
+    }));
+};
+
+/**
+ * THE WELCOME OF AN ACCOUNT WHOSE INVITE WAS BORNE OUT. A person's invite: the one the address asked for, which
+ * names them (Contacts asks about them, Favor about good will to them). A HOST's sign-up (`fromHost`, the invite's
+ * record): the account that host signs people up as is nobody to add as a contact or to show good will, and no
+ * favor came of the invite, so the welcome is the one that names nobody: no Contacts step, no Favor step.
+ */
+export const welcomeBorneOut = (asked: Welcome, fromHost: boolean): Welcome => (fromHost ? { inviter: "", at: 0 } : asked);
 
 /** Whether `path` is an app's welcome page: not a place the dock opens that app at again afterwards. */
 export const isWelcomeRoute = (path: string | undefined): boolean => path === WELCOME_PATH || !!path?.startsWith(`${WELCOME_PATH}?`);
 
 /**
- * HOW A WELCOME IS ASKED FOR: the dock's address, `/?welcome`. ANY `welcome` in the query of the dock's first page
- * asks for the one welcome, and NOTHING AFTER IT IS READ: an address is anybody's to write, and what one says of an
- * inviter or an invitation (`/?welcome=<account>&invite=<id>`, as a sign-up by invitation writes it) names nobody
- * to the dock and is handed to no page. The itinerary asked for, or undefined: the address asks for none.
+ * HOW A WELCOME IS ASKED FOR: the dock's address. `/?welcome` alone: one that names nobody. `/?welcome=<inviter>&invite=<id>`
+ * (where the invite's accept page sends the account it made): one that names who invited the account, WHICH IS A
+ * CLAIM UNTIL THE INVITE'S RECORD ON THE CHAIN BEARS IT OUT (invited.ts; an address can name anybody). The itinerary
+ * asked for, or undefined: the address asks for none, names what is not an account, names the account itself, or
+ * names an inviter and no invite to check it by (nothing is said of an inviter on an address's word alone).
  */
-export const welcomeAsked = (pathname: string, search: string): Welcome | undefined => (pathname === "/" && new URLSearchParams(search).has("welcome") ? { at: 0 } : undefined);
+export const welcomeAsked = (pathname: string, search: string, who: string): Welcome | undefined => {
+    if (pathname !== "/") return undefined;
+    const params = new URLSearchParams(search);
+    const asked = params.get("welcome");
+    if (asked === null) return undefined;
+    if (asked === "") return { inviter: "", at: 0 };
+    const invite = params.get("invite");
+    if (!isApp(asked) || asked === who || !isInviteId(invite)) return undefined;
+    return { inviter: asked, at: 0, invite };
+};
 
 /**
  * WHETHER A WELCOME APPLIES IS NOT KNOWN AT ONCE. An arrival that asks for one (`welcomeAsked`: a new account, sent
- * here by what made it) is decided only after it is known which apps are the account's (grid.ts): until then the dock
- * does not know whether its own page or a step's page comes next. "undecided": that time. "decided": it is known (a
- * step was shown, or there is none), and also: nothing asked for a welcome in the first place.
+ * here by the invitation that made it) is decided only after the store has said which apps are the account's and,
+ * where an inviter is named, after the invite's record was read: until then the dock does not know whether its own
+ * page or a step's page comes next. "undecided": that time. "decided": it is known (a step was shown, or there is
+ * none), and also: nothing asked for a welcome in the first place.
  */
 export type WelcomeKnown = "undecided" | "decided";
 /**
@@ -265,27 +278,29 @@ export type WelcomeKnown = "undecided" | "decided";
  * welcome or one is kept for the account (`kept`: the itinerary it was in the middle of, or one that waited for the
  * dock's own page). Any other arrival has nothing to decide.
  */
-export const welcomeOnStart = (pathname: string, search: string, kept: Welcome | undefined): WelcomeKnown =>
-    pathname === "/" && (welcomeAsked(pathname, search) !== undefined || kept !== undefined) ? "undecided" : "decided";
+export const welcomeOnStart = (pathname: string, search: string, who: string, kept: Welcome | undefined): WelcomeKnown =>
+    pathname === "/" && (welcomeAsked(pathname, search, who) !== undefined || kept !== undefined) ? "undecided" : "decided";
 /**
  * WHAT THE DOCK'S OWN PAGE MAY PAINT while somebody is signed in and no app is in front. THE FIRST THING PAINTED IS
  * THE RIGHT ONE: while the welcome is undecided, the PLAIN GROUND (the bar, and an empty stage: no greeting, no
  * sentence, no tiles), never the landing page for a moment and then a step's page. Once decided: the landing page
  * (a step, where there is one, is an app in front and not this function's).
- * NOT TIMED. And never plain for good: it is decided once the account's list is read, and that reading has an end
- * whatever it finds (grid.ts: a file that could not be read settles too).
+ * NOT TIMED. And never plain for good: where the store did not answer its first asking (`storeSilent`), nothing is
+ * decided soon, and the landing page is shown, which says that it is waiting for the store.
  */
-export const ownPagePaints = (known: { welcome: WelcomeKnown }): "ground" | "landing" => (known.welcome === "undecided" ? "ground" : "landing");
+export const ownPagePaints = (known: { welcome: WelcomeKnown; storeSilent: boolean }): "ground" | "landing" => (known.welcome === "undecided" && !known.storeSilent ? "ground" : "landing");
 
 /**
- * WHETHER THE STAGE STAYS PLAIN FOR AN APP THAT WAITS FOR THE ACCOUNT'S LIST TO BE READ (an address named it on a
- * visit after the first: the list is drawn from this device's copy, and no app is framed from a copy). ONLY UNTIL
- * THE LIST IS READ, which has an end whatever is found (grid.ts): then the app is shown, or the dock's line is.
+ * WHETHER THE STAGE STAYS PLAIN FOR AN APP THAT WAITS FOR THE STORE'S WORD (an address named it on a visit after the
+ * first: the store alone says whether it is still the account's). ONLY WHILE THE STORE HAS NEITHER ANSWERED NOR
+ * FAILED: a store that cannot be reached, or whose plugin could not start, never leaves the stage plain. The landing
+ * page is shown then, with the store's reason and "Try again" in the list's own place, and everything else of Home.
  */
-export const waitsPlain = (known: { pending: boolean; appsRead: boolean; listRead: boolean }): boolean => known.pending && known.appsRead && !known.listRead;
+export const waitsPlain = (known: { pending: boolean; appsRead: boolean; dockRead: boolean; storeFailed: boolean }): boolean =>
+    known.pending && known.appsRead && !known.dockRead && !known.storeFailed;
 
-/** The desk kept under `account` (a person's own; or the one they keep in a role, `isDeskName`), made if there was none. */
-export const deskOf = (stored: Stored, account: string): Desk => (stored.desks[account] ??= emptyDesk());
+/** The desk of `account`, made if there was none. */
+export const deskOf = (stored: Stored, account: string): Desk => (stored.desks[account] ??= fresh());
 
 export const opened = (desk: Desk, app: string, path?: string) => {
     if (!desk.open.includes(app)) desk.open.push(app);
@@ -297,17 +312,21 @@ export const closed = (desk: Desk, app: string) => {
     delete desk.routes[app];
 };
 
+// (THE APPS THAT LEFT THE ACCOUNT'S LIST, and what goes with them from the desk and the stage: what-goes.ts `whatGoes`.
+// A page that is loaded would otherwise go on running as the account, behind a gate that only refuses to load it
+// again: review 3, "a removed app keeps running". The desk's part of it is `closed`, above.)
+
 /**
- * THE APPS THAT LEFT THE ACCOUNT'S LIST (main.ts `listSaid`: the list changed or was read, and an app that was loaded
- * or kept open is no longer one the dock may frame: the person removed it, here or on another device, or this
- * device's copy of the list was stale). Each is returned once, loaded ones first, and nothing of it stays on the
- * desk: not open, no route. The caller takes its frame away: a page that is loaded would otherwise go on running as
- * the account, behind a gate that only refuses to load it again (review 3, "a removed app keeps running").
+ * FUEL AS ONE NUMBER: how full the account's fuel is, in whole percent of its capacity, rounded DOWN (a tank that is
+ * not full never reads 100) and held to 0..100. Both amounts are whole numbers of the billing token's smallest unit,
+ * in decimal digits, as the resource service's plugin says them (`fuel()`: `balance`, `capacity`). Undefined: the
+ * figures are not such numbers, or there is no capacity to be a share of; nothing is guessed.
  */
-export const leftTheList = (desk: Desk, loaded: Iterable<string>, mayShow: (app: string) => boolean): string[] => {
-    const gone = [...new Set([...loaded, ...desk.open, ...Object.keys(desk.routes)])].filter((app) => !mayShow(app));
-    for (const app of gone) closed(desk, app);
-    return gone;
+export const fuelPercent = (balance: unknown, capacity: unknown): number | undefined => {
+    if (typeof balance !== "string" || typeof capacity !== "string" || !/^\d{1,30}$/.test(balance) || !/^\d{1,30}$/.test(capacity)) return undefined;
+    const [have, full] = [BigInt(balance), BigInt(capacity)];
+    if (full === 0n) return undefined;
+    return Number(have >= full ? 100n : (have * 100n) / full);
 };
 
 /** What an app says of itself, as the dock shows it: its words, cut short, one line. */
@@ -345,7 +364,7 @@ export const isIcon = (icon: unknown): icon is string => typeof icon === "string
 /** Where the icons the apps told are kept, for every account of this browser (an app's icon is the app's, not an account's). */
 export const ICONS_KEY = "home.icons.v1";
 export const readIcons = (text: string | null): Record<string, string> => {
-    const icons = byName<string>();
+    const icons: Record<string, string> = {};
     try {
         const raw = JSON.parse(text ?? "null") as Record<string, unknown> | null;
         if (raw && typeof raw === "object") for (const [app, icon] of Object.entries(raw)) if (isApp(app) && isIcon(icon)) icons[app] = icon;
@@ -354,13 +373,6 @@ export const readIcons = (text: string | null): Record<string, string> => {
     }
     return icons;
 };
-
-/**
- * WHICH PICTURE STANDS FOR AN APP, in the bar and wherever the dock draws its mark: the listing's own, where the app
- * has one in the store (`listed.icon`); only where it has none, the icon the app's own page told the dock (`told`,
- * by the app's name). Neither: undefined, and the first letter of its name stands in.
- */
-export const markPicture = (listed: { icon?: string } | undefined, told: Readonly<Record<string, string>>, app: string): string | undefined => listed?.icon ?? entryOf(told, app);
 
 /**
  * The two layouts of the bar: narrow (a phone: the network's icon, the open app centred, the account's picture; a
@@ -452,41 +464,31 @@ export const noteLines = (words: { said: string; hint: string }): { text: string
 
 /**
  * WHAT THE DOCK KEEPS AS THE ACCOUNT'S SETTINGS (common-lib `settings.ts`: a sealed file of the user's own, with a
- * copy on the device): how things look, which apps are on the home screen, how the person arranged it, and what
- * each app may do.
+ * copy on the device): how things look, the home screen as the person arranged it, and what each app may do.
  * `favourites`: THE STARS OF BEFORE (the apps the person starred, in the order they starred them; absent: they never
  * edited that list). Read for one thing, the order of a home screen that was never arranged (starred.ts `seeded`),
  * and written by nothing.
  */
 export interface HomeSettings {
     appearance: "dark" | "auto" | "light";
-    /**
-     * THE APPS OF THE ACCOUNT'S HOME SCREEN, its own list (grid.ts): app names, in the order they were added; the
-     * same on every device of theirs. Absent: the account never added or removed an app, and has the network's
-     * starting grid. Present, also empty: THE list. Written by the person's own press alone (`listWith`,
-     * `listWithout`); arranging the home screen writes `launcher`, never this.
-     */
-    apps?: string[];
     favourites?: string[];
     /**
      * "MAY REACH ME WHEN CLOSED", app by app, where the account said so: whether another account's page of that app
      * may reach this account through the introducer while the app's own page is not open here (peer.ts). An app
-     * that is not named has the default (`REACH_DEFAULT`). The app's entry goes with the app when the person removes
-     * it from the home screen (grid.ts `removed`): added again, it starts as any app does.
+     * that is not named has the default (`REACH_DEFAULT`). An app's entry goes with its place in the account's list (`goneApps`).
      */
     reach?: Record<string, boolean>;
     /**
      * "MAY USE THE CAMERA AND MICROPHONE", app by app, where the account said so: whether the dock lets that app's
      * frame ask the browser for them (the frame's `allow`). The browser still asks the person, for the dock's own
-     * site. An app that is not named has the default (`MEDIA_DEFAULT`). The app's entry goes with the app when the
-     * person removes it from the home screen (grid.ts `removed`).
+     * site. An app that is not named has the default (`MEDIA_DEFAULT`). An app's entry goes with its place in the account's list (`goneApps`).
      */
     media?: Record<string, boolean>;
     /**
      * "MAY ASK FOR APPROVALS", app by app, where the account said so: `false` for an app whose requests for another
      * app's approval page the person BLOCKED from the dock's bar (arrive.ts `askRuling`). The app is the one whose
      * page asks, not the one whose page would answer. An app that is not named may ask. Only blocked apps are kept
-     * here: "Allow again" takes the app's entry out, and so does the app leaving the account's list (main.ts `dropAsks`, `asksWithout`).
+     * here: "Allow again" takes the app's entry out, and so does the app leaving the account's list where the dock may not frame it otherwise (`goneApps`).
      */
     asks?: Record<string, boolean>;
     /**
@@ -497,40 +499,137 @@ export interface HomeSettings {
     hostsRefused?: Approved;
     /**
      * THE HOME SCREEN AS THE PERSON ARRANGED IT (launcher-layout.ts): pages of apps and folders, in order; the same
-     * on every device of theirs. Absent: never arranged (every app on the first page, in the list's order). It is
+     * on every device of theirs. Absent: never arranged (every app on the first page, in the store's order). It is
      * held to the apps the account has NOW each time it is shown (`reconcile`), and that is never written: only the
      * person's own arranging is (main.ts `drawLauncher`, once when they are done).
      */
     launcher?: Layout;
 }
-/** Whether `app`'s page may bring up another app's approval page: the account's word (its own entry for the app, `entryOf`); an app that is not named may. */
-export const mayAsk = (settings: Pick<HomeSettings, "asks"> | undefined, app: string): boolean => entryOf(settings?.asks, app) ?? true;
+/** Whether `app`'s page may bring up another app's approval page: the account's word; an app that is not named may. */
+export const mayAsk = (settings: Pick<HomeSettings, "asks"> | undefined, app: string): boolean => settings?.asks?.[app] ?? true;
 /** The setting with `app` blocked. */
 export const asksBlocking = (asks: Record<string, boolean> | undefined, app: string): Record<string, boolean> => ({ ...asks, [app]: false });
 /** The setting with `app` allowed again: its entry is gone. */
 export const asksAllowing = (asks: Record<string, boolean> | undefined, app: string): Record<string, boolean> => Object.fromEntries(Object.entries(asks ?? {}).filter(([name]) => name !== app));
 /**
- * THE SETTING WITHOUT THE APPS WHOSE BLOCK WAS DROPPED (they left the account's list: main.ts `dropAsks`): a block does
- * not outlive the app's removal, so an app the person adds again starts as any app does.
+ * WHAT THE ACCOUNT ALLOWED OR REFUSED AN APP GOES WITH THE APP, AND DROPPING IT SIGNS NOTHING (gofractally/psibase#3494;
+ * the block: gofractally/psibase#3428). Three of the settings are kept app by app, and each goes on ITS OWN "WHEN"
+ * (what-goes.ts `whatGoes` says for which apps it holds now):
+ *
+ *   `reach`, `media`  "allowed": THE APP IS NOT IN THE ACCOUNT'S LIST, once the store has said the list. The dock's
+ *                     settings show those two switches only for an app of the list: off it nobody could take them back;
+ *   `asks`            "blocks": THE DOCK KNOWS IT MAY NOT FRAME THE APP. An app it still frames can still ask, so a
+ *                     block on it still means something.
+ *
+ * THAT IS THE ONE DIFFERENCE (`GOES_ON`); THE WAY IS ONE (`goneApps`). What goes is dropped ON THIS DEVICE: the page's
+ * memory, and a note in the device's store for each "when" (`GONE_NOTE`), read again when the account's settings are
+ * opened. From then the settings hold without those entries (`now`), one that says no as well: an app the person adds
+ * again is one they never decided anything for. THE ACCOUNT'S SETTINGS FILE IS NOT WRITTEN FOR IT: a write is a
+ * transaction from the account's fuel that the vault seals, and the person did nothing here to cause one (removing an
+ * app is the store's own call). The drop RIDES THE NEXT WRITE THE PERSON CAUSES (`riding`: each of the three that names
+ * a dropped app, without it; a setting that names none is not written), and the notes are cleared with it.
+ *
+ * WHAT IT DOES NOT HOLD: a device that never read the list without the app (removed and added again between two
+ * readings here) drops nothing, and what its copy or the file keeps for the app holds there.
  */
-export const asksWithout = (asks: Record<string, boolean> | undefined, gone: ReadonlySet<string>): Record<string, boolean> | undefined =>
-    asks && gone.size ? Object.fromEntries(Object.entries(asks).filter(([app]) => !gone.has(app))) : asks;
+type ByApp = "reach" | "media" | "asks";
+/** The three settings that are kept app by app. */
+export type AppSettings = Pick<HomeSettings, ByApp>;
+/** One of the two "when"s, named as `whatGoes` names the apps it holds for. */
+export type GoneWhen = "allowed" | "blocks";
+const GOES_ON: Readonly<Record<ByApp, GoneWhen>> = { reach: "allowed", media: "allowed", asks: "blocks" };
+const BY_APP = Object.keys(GOES_ON) as ByApp[];
+/** The device's note of what was dropped on a "when", an account's own (`noteOf`). (A block's is where it was before the other was kept.) */
+const GONE_NOTE: Readonly<Record<GoneWhen, string>> = { allowed: "home.allowed.gone.v1", blocks: "home.asks.gone.v1" };
+const WHENS = Object.keys(GONE_NOTE) as GoneWhen[];
+const noteOf = (when: GoneWhen, account: string) => `${GONE_NOTE[when]}.${account}`;
+/** EACH OF THE THREE THAT NAMES A DROPPED APP, WITHOUT IT: read by its own entries. One that names none is not here. */
+const lessGone = (now: AppSettings | undefined, gone: Readonly<Record<GoneWhen, ReadonlySet<string>>>): AppSettings =>
+    Object.fromEntries(
+        BY_APP.flatMap((key) => {
+            const all = Object.entries(now?.[key] ?? {});
+            const stay = all.filter(([app]) => !gone[GOES_ON[key]].has(app));
+            return stay.length === all.length ? [] : [[key, Object.fromEntries(stay)]];
+        }),
+    );
+/** Where the notes are kept: the device's store, under the account in use (nobody: nothing is noted, and nothing read). */
+export type GoneDevice = { account(): string | null | undefined; store(): Pick<Storage, "getItem" | "setItem" | "removeItem"> };
+export const goneApps = (device: GoneDevice) => {
+    const gone: Record<GoneWhen, Set<string>> = { allowed: new Set(), blocks: new Set() };
+    const note = () => {
+        const account = device.account();
+        if (!account) return;
+        try {
+            const store = device.store();
+            for (const when of WHENS) {
+                if (gone[when].size) store.setItem(noteOf(when, account), JSON.stringify([...gone[when]]));
+                else store.removeItem(noteOf(when, account));
+            }
+        } catch {
+            // Not noted: the drop holds until this page is loaded again.
+        }
+    };
+    return {
+        /** THE ACCOUNT'S SETTINGS WERE OPENED: what this device noted as dropped for it holds from now, and nothing of the account before. */
+        read(): void {
+            const account = device.account();
+            for (const when of WHENS) {
+                gone[when].clear();
+                if (!account) continue;
+                try {
+                    const kept: unknown = JSON.parse(device.store().getItem(noteOf(when, account)) ?? "[]");
+                    if (Array.isArray(kept)) for (const app of kept) if (isApp(app)) gone[when].add(app);
+                } catch {
+                    // No note.
+                }
+            }
+        },
+        /** THE SETTINGS AS THEY HOLD NOW: without what was dropped. Whatever the page reads of the three, it reads of this. */
+        now<T extends AppSettings>(settings: T | undefined): T | undefined {
+            return settings && { ...settings, ...lessGone(settings, gone) };
+        },
+        /** What the page hands the rule (what-goes.ts `Holds`): the apps the settings name AS THEY HOLD NOW, those of each "when" apart. */
+        named(settings: AppSettings | undefined): { blocked: string[]; allowed: string[] } {
+            const now = { ...settings, ...lessGone(settings, gone) };
+            const on = (when: GoneWhen) => [...new Set(BY_APP.filter((key) => GOES_ON[key] === when).flatMap((key) => Object.keys(now[key] ?? {})))];
+            return { blocked: on("blocks"), allowed: on("allowed") };
+        },
+        /** THE RULE SAID WHAT GOES (`whatGoes`): it is dropped here, and noted where any of it is new. */
+        drop(goes: Readonly<Record<GoneWhen, readonly string[]>>): void {
+            let more = false;
+            for (const when of WHENS)
+                for (const app of goes[when])
+                    if (!gone[when].has(app)) {
+                        gone[when].add(app);
+                        more = true;
+                    }
+            if (more) note();
+        },
+        /** A WRITE THE PERSON CAUSES: what rides it. From here the drop is the settings' own: nothing is held, and the notes are cleared. */
+        riding(settings: AppSettings | undefined): AppSettings {
+            const rides = lessGone(settings, gone);
+            for (const when of WHENS) gone[when].clear();
+            note();
+            return rides;
+        },
+    };
+};
 /**
  * The apps whose frame may ask for the camera and microphone until the account says otherwise: NONE. An app is a
  * name on the chain, and no name is trusted with them unasked: the person gives it, app by app, in the dock's
  * settings.
  */
 export const MEDIA_DEFAULT: readonly string[] = [];
-/** Whether `app`'s frame may ask for the camera and microphone: the account's word (its own entry for the app, `entryOf`), or the default. */
-export const mayUseMedia = (settings: Pick<HomeSettings, "media"> | undefined, app: string): boolean => entryOf(settings?.media, app) ?? MEDIA_DEFAULT.includes(app);
+/** Whether `app`'s frame may ask for the camera and microphone: the account's word, or the default. */
+export const mayUseMedia = (settings: Pick<HomeSettings, "media"> | undefined, app: string): boolean => settings?.media?.[app] ?? MEDIA_DEFAULT.includes(app);
 /** What a frame of `app` is allowed (its `allow` attribute): the clipboard, and the camera and microphone where the account lets it. */
 export const frameAllow = (settings: Pick<HomeSettings, "media"> | undefined, app: string): string => (mayUseMedia(settings, app) ? "clipboard-write; camera; microphone" : "clipboard-write");
 /** The apps that may reach the account while closed until it says otherwise: NONE (the person's word, app by app, as above). */
 export const REACH_DEFAULT: readonly string[] = [];
 /** The most apps the setting names. */
 export const MAX_REACH = 64;
-/** Whether `app` may reach the account while its page is closed: the account's word (its own entry for the app, `entryOf`), or the default. */
-export const mayReachClosed = (settings: Pick<HomeSettings, "reach"> | undefined, app: string): boolean => entryOf(settings?.reach, app) ?? REACH_DEFAULT.includes(app);
+/** Whether `app` may reach the account while its page is closed: the account's word, or the default. */
+export const mayReachClosed = (settings: Pick<HomeSettings, "reach"> | undefined, app: string): boolean => settings?.reach?.[app] ?? REACH_DEFAULT.includes(app);
 const cleanReach = (value: unknown): Record<string, boolean> | undefined => {
     if (!value || typeof value !== "object" || Array.isArray(value)) return undefined;
     return Object.fromEntries(
@@ -542,14 +641,10 @@ const cleanReach = (value: unknown): Record<string, boolean> | undefined => {
 export const HOME_SETTINGS: HomeSettings = { appearance: "auto" };
 /** The device's copy of them, for one account. */
 export const settingsKeyOf = (account: string) => `home.settings.v1.${account}`;
-/** The most apps an account's list names. */
-export const MAX_APPS = 256;
 
 /** What is taken of settings read from anywhere: each key that is not well made is left to its default. */
 export const cleanSettings = (values: Record<string, unknown>): Partial<HomeSettings> => ({
     ...(values.appearance === "dark" || values.appearance === "auto" || values.appearance === "light" ? { appearance: values.appearance } : {}),
-    // (The account's list: app names, each once, in their order. What is not a list is no list: the key is left out.)
-    ...(Array.isArray(values.apps) ? { apps: [...new Set(values.apps.filter(isApp))].slice(0, MAX_APPS) } : {}),
     ...(Array.isArray(values.favourites) ? { favourites: [...new Set(values.favourites.filter(isApp))].slice(0, MAX_FAVS) } : {}),
     ...(cleanReach(values.reach) ? { reach: cleanReach(values.reach) } : {}),
     ...(cleanReach(values.media) ? { media: cleanReach(values.media) } : {}),
@@ -617,21 +712,18 @@ export const keysLine = (view: { inFront: boolean; going: boolean; cover: "wait"
  * THE HOSTS OF THIS NETWORK THAT KEEP AN ADDRESS OF THEIR OWN (the owner, 2026-12-17: "all apps need to be done within
  * home, not own address"). The node answers a whole-page visit to any other app's host by sending the tab to that
  * app's place in the dock (`home.<network>/@<app>/<path>`), so these are THE ONLY HOSTS OF THE NETWORK the dock ever
- * hands the tab or a new tab to: the dock itself, the sign-in page's host, the vault, and the services a node
- * answers by itself (their names begin `x-`, which the chain keeps for them: `x-admin`, `x-signup`).
- * ONE LIST, said here once: every way out of the dock asks `keepsOwnAddress`. EACH NAME IN IT IS MADE BY A PACKAGE
- * OF THE BASE. An app of a network built on this one is not in it, whatever it is called (`www`, `invite`): no
- * package of the base makes an account of such a name, and whoever comes to hold one has an app like any other,
- * whose page is shown in the dock's frame, under the dock's bar.
+ * hands the tab or a new tab to: the dock itself, the sign-in page's host, the vault, the network's front page, an
+ * invitation's page, and the services a node answers by itself (their names begin `x-`: `x-admin`, `x-signup`).
+ * ONE LIST, the node's own, said here once: every way out of the dock asks `keepsOwnAddress`.
  */
-export const OWN_ADDRESS: readonly string[] = ["home", "supervisor", "vault"];
+export const OWN_ADDRESS: readonly string[] = ["home", "supervisor", "vault", "www", "invite"];
 export const keepsOwnAddress = (app: string): boolean => OWN_ADDRESS.includes(app) || /^x-[a-z0-9-]+$/.test(app);
 
 /**
  * WHERE THE APP IN FRONT MAY ASK THE DOCK TO TAKE THE TAB (`leave`; its frame may not navigate it): a page of that
- * app's OWN host, and only where that host keeps an address of its own (`keepsOwnAddress`: a page that is shown at
- * the top and never in a frame). Never another host. For every other app a page of its own is a place in the dock
- * (`leaveInDock`), and the tab stays.
+ * app's OWN host, and only where that host keeps an address of its own (`keepsOwnAddress`: an invite's accept page,
+ * which is shown at the top and never in a frame). Never another host. For every other app a page of its own is a
+ * place in the dock (`leaveInDock`), and the tab stays.
  */
 export const appMayLeave = (app: string, href: unknown, where: { protocol: string; host: string }): href is string => {
     if (!keepsOwnAddress(app) || typeof href !== "string" || href.length > 4096) return false;
@@ -691,8 +783,7 @@ export const tabAddress = (href: unknown, where: { protocol: string; host: strin
 export const dockAddress = (place: Place, where: { protocol: string; host: string }): string => `${where.protocol}//${where.host}${address(place.app, place.path)}`;
 
 /**
- * The app of THIS network an address names, and the place in it: `https://forum.<network>/c/x` is the app at the
- * account `forum`, at `/c/x`.
+ * The app of THIS network an address names, and the place in it: `https://forum.<network>/c/x` is Forum at `/c/x`.
  * Undefined for anything else (another site, another scheme or port, a host below an app's, the network's own host).
  * For a link a framed page hands to the dock: one that names an app the dock shows is shown IN THE DOCK, whatever
  * window the link asked for (main.ts, "open-link").
@@ -770,12 +861,18 @@ export const makeFront = <Id>() => {
 };
 
 /**
- * THE ACCOUNT'S PANEL, ITS WAYS TO AN ACCOUNT THAT IS NOT IN THE LIST, in the order they are drawn. They are two
- * different things and are worded so that neither is read as the other: MAKING a new account, right under the
- * accounts to switch to, is the rows that make one under an auth service (`make`: roles-hooks.ts `makeAccountWays`,
- * handed in), each the service's own page shown in the dock, and the only rows with a "＋"; LOGGING IN to an
- * account that exists (the sign-in page, in its own words for it) ends the list.
- * The dock has no row of its own that makes an account: the ways to one are the auth services'.
+ * THE ACCOUNT'S PANEL, ITS TWO WAYS TO AN ACCOUNT THAT IS NOT IN THE LIST, in the order they are drawn. They are two
+ * different things and are worded and set apart so that neither is read as the other: LOGGING IN to an account that
+ * exists (the sign-in page, in its own words for it) ends the list of accounts to switch to; MAKING a new account
+ * (the Invite app's first page) stands under a rule of its own, and is the only one of the two with a "＋". A
+ * network without the Invite app has no way to make one here: no rule and no row.
+ *
+ * BEFORE BOTH, right under the accounts to switch to: the rows that make an account under an auth service (`make`:
+ * roles-hooks.ts `makeAccountWays`, handed in), each the service's own page shown in the dock.
  */
-export type AccountWay = { way: "log-in"; label: string } | { way: "make"; id: string; label: string; app: string; path: string };
-export const accountWays = (make: Extract<AccountWay, { way: "make" }>[] = []): AccountWay[] => [...make, { way: "log-in", label: "Log in to another account" }];
+export type AccountWay = { way: "log-in"; label: string } | { way: "rule" } | { way: "create"; label: string } | { way: "make"; id: string; label: string; app: string; path: string };
+export const accountWays = (inviteListed: boolean, make: Extract<AccountWay, { way: "make" }>[] = []): AccountWay[] => [
+    ...make,
+    { way: "log-in", label: "Log in to another account" },
+    ...(inviteListed ? ([{ way: "rule" }, { way: "create", label: "＋ Create a new account" }] satisfies AccountWay[]) : []),
+];
