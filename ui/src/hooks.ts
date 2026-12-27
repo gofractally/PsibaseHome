@@ -257,7 +257,8 @@ export interface HomeHooks extends BackgroundHooks, SignedHooks, EraseHooks {
     /** The account's settings file as its bytes (sealed: nothing readable). Null: there is none. */
     settingsFile: Watch<Uint8Array | null>;
 
-    // ---- where an account is reached ----
+    // ---- who may reach the account, and where an account is reached ----
+    isContact(account: string): Watch<boolean>;
     /** The node `account`'s profile names as where it is reached; "": it names none. */
     provider(account: string): Watch<string>;
 
@@ -266,6 +267,8 @@ export interface HomeHooks extends BackgroundHooks, SignedHooks, EraseHooks {
     claimants(domain: string): Promise<string[]>;
     /** The hosts the signed-in account lists as its own. */
     myHosts(): Promise<string[]>;
+    /** Whether the invitation with this number made the signed-in account. */
+    madeMe(invite: number): Promise<boolean>;
 
     // ---- what the person does ----
     addApp(account: string): Promise<Receipt>;
