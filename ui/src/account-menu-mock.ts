@@ -1,18 +1,16 @@
 // HOME · THE MOCK'S PICTURE OF THE ACCOUNT'S MENU (launcher-mock.tsx): what the bar's account button opens on Home's
 // page, drawn with Home's own style sheets on sample rows. The rows are put together here as main.ts `mePanel` puts
-// them together, and those that have builders say the builders' words (account-ways.ts `accountWayRows`: the ways to
-// another account, drawn by the one function Home's page draws them by; roles-hooks.ts `makeAccountWays`;
-// roles-core.ts `rolesDrawn`, `rowsListed`, `roleRowWords`). The menu is up when the state is opened, and the page
-// behind it is dimmed as Home's page dims it. IT TAKES ONE PRESS: the row that is pressed is noted on the page
-// (`data-menu-pressed` on the root: what the row does, or what it opens) and the menu goes, as on Home's page; a
-// press anywhere else takes it down and notes nothing. Nothing else follows from a press here.
+// them together, and those that have builders say the builders' words (desk.ts `accountWays`; roles-hooks.ts
+// `makeAccountWays`; roles-core.ts `rolesDrawn`, `rowsListed`, `roleRowWords`). The menu is up when the state is
+// opened, and the page behind it is dimmed as Home's page dims it. IT TAKES ONE PRESS: the row that is pressed is
+// noted on the page (`data-menu-pressed` on the root: what the row does, or what it opens) and the menu goes, as on
+// Home's page; a press anywhere else takes it down and notes nothing. Nothing else follows from a press here.
 //
 // THE STATES (a fragment of the address):
-//   #account-menu        one account's ordinary menu: its fuel, the wallet, the ways to another account, and no
-//                        shared account
+//   #account-menu        one account's ordinary menu: the ways to another account, and no shared account
 //   #account-menu-long   a person with four more accounts on this device and nine shared accounts
-import { accountWayRows } from "./account-ways";
-import { FUEL_APP, PROFILE_APP, WALLET_APP } from "./asks";
+import { PROFILE_APP } from "./asks";
+import { accountWays } from "./desk";
 import { dummy } from "./hooks-dummy";
 import { roleRowLabel, roleRowWords, rolesDrawn, rowsListed } from "./roles-core";
 import { type Role, makeAccountWays } from "./roles-hooks";
@@ -62,10 +60,6 @@ export const accountMenuState = (hash: string, el: El, mark: Mark): void => {
     const long = Boolean(state[1]);
     const who = dummy.data.account;
     const acct = (name: string) => el("span", { class: "acct" }, `@${name}`);
-    const percent = Math.round((Number(dummy.data.fuel.balance) / Number(dummy.data.fuel.capacity)) * 100);
-    const filled = el("i");
-    filled.style.width = `${percent}%`;
-    const held = dummy.data.money[dummy.data.fuel.token];
     const drawn = rolesDrawn<Role>({ answer: long ? SHARED : [] });
     const listed = drawn.draw === "rows" ? rowsListed(drawn.rows, nameOf) : undefined;
     const menu = el(
@@ -73,17 +67,12 @@ export const accountMenuState = (hash: string, el: El, mark: Mark): void => {
         { id: "panel-me", class: "panel open", "aria-label": "Your account" },
         el("div", { class: "item", id: "me-who" }, mark(who, who, "avatar big"), el("div", {}, el("b", {}, acct(who)), el("small", {}, "Signed in, for every app here"))),
         el("div", { class: "rule" }),
-        el(
-            "button",
-            { class: "item fuel-row", type: "button", id: "me-fuel", "data-open": FUEL_APP, title: "Opens Resources" },
-            el("div", { class: "line" }, el("span", {}, "Fuel ", el("span", { class: "dim", id: "fuel-percent" }, `${percent}%`)), el("span", { class: "dim" }, "Get resources ›")),
-            el("span", { class: "fuel", title: `Fuel: ${percent}%` }, filled),
-        ),
-        el("button", { class: "item", type: "button", id: "me-money", "data-open": WALLET_APP }, el("span", { class: "name" }, held ? `${held.amount} ${held.label}` : " "), el("span", { class: "grow" }), el("span", { class: "dim" }, "Wallet ›")),
-        el("div", { class: "rule" }),
         ...(long ? [el("div", { class: "head" }, el("span", {}, "Switch account")), ...OTHERS.map((name) => el("button", { class: "item", type: "button", "data-switch": name }, mark(name, name, "avatar"), acct(name)))] : []),
-        // (The sample network has both services that make an account, and Home would frame each one's page: both rows.)
-        ...accountWayRows(el, { inviteListed: true, make: makeAccountWays(), framed: () => true }),
+        ...accountWays(makeAccountWays()).map((row) =>
+            row.way === "make"
+                ? el("button", { class: "item make", type: "button", id: row.id, "data-do": "make-account", "data-make": row.id }, row.label)
+                : el("button", { class: "item dim", type: "button", "data-do": "switch" }, row.label),
+        ),
         el("div", { class: "rule" }),
         el("div", { class: "head" }, el("span", {}, "Roles")),
         ...(drawn.draw === "none" ? [el("p", { class: "said", id: "roles-none" }, drawn.words)] : []),

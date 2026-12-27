@@ -3,7 +3,7 @@ import { readFileSync } from "node:fs";
 
 import { isNetworksOwn, mayFrame } from "./arrive";
 import { accountNumber } from "../../../../shared-ui/lib/account-codec.ts";
-import { MAX_OWNERS, NEW_ACCOUNT_PATH, OWNED_AUTH, PRODUCERS_AUTH, SHARED_AUTH, type Standing, connectRoles, connectRolesSend, makeAccountWays, makeWaysAsker, makeWaysDrawn, menuOffers, roles, rolesAnswered, standingAsked } from "./roles-hooks";
+import { MAX_OWNERS, NEW_ACCOUNT_PATH, OWNED_AUTH, PRODUCERS_AUTH, SHARED_AUTH, type Standing, connectRoles, connectRolesSend, makeAccountWays, menuOffers, roles, rolesAnswered, standingAsked, startingAsked } from "./roles-hooks";
 import { COULD_NOT_ASK } from "./roles-core";
 import { hooksLive } from "./hooks-live";
 
@@ -157,10 +157,114 @@ describe("where an account stands (roles-hooks standingAsked, standingOf): the p
             '/proxy/auth-delg/graphql { owner(account: "root") { owner } ownerAuth(account: "root") }',
         ]);
     });
+    it("ASKED ABOUT ANY ACCOUNT, EVERY REQUEST GOES TO THE DOCK'S OWN HOST, to the accounts service and the owners' service: nothing is asked of the account's own host, and no page of its own is looked at", async () => {
+        const asked: string[] = [];
+        vi.stubGlobal("fetch", async (at: string) => {
+            asked.push(at);
+            return at === "/proxy/accounts/graphql" ? json({ data: { getAccount: { authService: "auth-delg" } } }) : json({ data: { owner: { owner: "alice" }, ownerAuth: "auth-sig" } });
+        });
+        connectRoles(registry(noPlugin), () => "alice");
+        expect([await roles.standingOf("shop"), asked]).toEqual([{ there: true, producers: false }, ["/proxy/accounts/graphql", "/proxy/auth-delg/graphql"]]);
+    });
     it("an owner's name that is not an account's is put into no question: not the producers", async () => {
         vi.stubGlobal("fetch", async (at: string) => (at === "/proxy/accounts/graphql" ? json({ data: { getAccount: { authService: "auth-delg" } } }) : json({ data: { owner: { owner: 'x") { owner } }' }, ownerAuth: "auth-delg" } })));
         connectRoles(registry(noPlugin), () => "alice");
         expect(await roles.standingOf("accounts")).toEqual({ there: true, producers: false });
+    });
+});
+
+describe("the network's starting grid (roles-hooks startingAsked, startingGrid): of the names asked, the accounts the producers speak for", () => {
+    afterEach(() => vi.unstubAllGlobals());
+    // THE RULE IS THE ONE OF WHERE AN ACCOUNT STANDS, so the cases are the same vector's (standing.json, read, not
+    // copied): asked about a case's one account, the grid has it exactly where the case says the producers speak for it.
+    type Case = { name: string; account: string; auth: Record<string, string>; owner: Record<string, string>; standing: Standing };
+    const vector = JSON.parse(readFileSync(new URL("../../test/vectors/standing.json", import.meta.url), "utf8")) as { maxOwnerSteps: number; cases: Case[] };
+    /**
+     * A chain, as the two questions that each take many accounts ask it. Every question is noted, with the accounts it
+     * is about. AN OWNERS' QUESTION BEYOND THE FILE'S LIMIT IS REFUSED, in words that name it.
+     */
+    const chain = (of: Pick<Case, "auth" | "owner">) => {
+        const asked: string[] = [];
+        return {
+            asked,
+            authsOf: async (accounts: readonly string[]) => {
+                asked.push(`auth ${accounts.join(" ")}`);
+                return new Map(accounts.flatMap((account) => (of.auth[account] === undefined ? [] : [[account, of.auth[account]] as const])));
+            },
+            ownersOf: async (accounts: readonly string[]) => {
+                asked.push(`owner ${accounts.join(" ")}`);
+                if (asked.filter((q) => q.startsWith("owner ")).length > vector.maxOwnerSteps) throw new Error(`the owners of ${accounts.join(" ")} were asked for: more than ${vector.maxOwnerSteps} owners' questions`);
+                return new Map(accounts.flatMap((account) => (of.owner[account] === undefined ? [] : [[account, { owner: of.owner[account], auth: of.auth[of.owner[account]] }] as const])));
+            },
+        };
+    };
+    for (const each of vector.cases) {
+        const own = each.standing.there && each.standing.producers;
+        it(`${each.name}: ${own ? "in the grid" : "not in the grid"}`, async () => {
+            const c = chain(each);
+            expect(await startingAsked([each.account], c.authsOf, c.ownersOf)).toEqual(own ? [each.account] : []);
+        });
+    }
+    /** A network: its root owns Chat and Forum and is the producers'; Notes is a person's; Shop has a key of its own; nobody is "ghost". */
+    const NETWORK = { auth: { chat: "auth-delg", forum: "auth-delg", notes: "auth-delg", shop: "auth-sig", root: "auth-delg", prods: "producers", bob: "auth-sig" }, owner: { chat: "root", forum: "root", root: "prods", notes: "bob" } };
+    it("MANY NAMES: the ones the producers speak for, in the order given, each once", async () => {
+        const c = chain(NETWORK);
+        expect(await startingAsked(["shop", "forum", "ghost", "chat", "notes", "forum"], c.authsOf, c.ownersOf)).toEqual(["forum", "chat"]);
+    });
+    it("WHAT IS ASKED: once for all the names, then once for each owner above them, an owner of several asked about once", async () => {
+        const c = chain(NETWORK);
+        await startingAsked(["shop", "forum", "ghost", "chat", "notes", "forum"], c.authsOf, c.ownersOf);
+        expect(c.asked).toEqual(["auth shop forum ghost chat notes", "owner forum chat notes", "owner root"]);
+    });
+    it("no name: nothing is asked", async () => {
+        const c = chain(NETWORK);
+        expect([await startingAsked([], c.authsOf, c.ownersOf), c.asked]).toEqual([[], []]);
+    });
+    it("COULD NOT BE ASKED, of the accounts: the question fails, and no name is put in", async () => {
+        const c = chain(NETWORK);
+        await expect(startingAsked(["chat"], async () => Promise.reject(new Error("no answer")), c.ownersOf)).rejects.toThrow("no answer");
+    });
+    it("COULD NOT BE ASKED, of an owner: the question fails; the names answered before it are not put in either", async () => {
+        const c = chain(NETWORK);
+        await expect(startingAsked(["prods", "chat"], c.authsOf, async () => Promise.reject(new Error("no answer")))).rejects.toThrow("no answer");
+    });
+    /** The node, answering the two services as a chain where the root owns Chat and is owned by the producers; nobody is "ghost"; Shop has a key of its own. */
+    const answering = () => {
+        const asked: string[] = [];
+        vi.stubGlobal("fetch", async (at: string, init: { body: string }) => {
+            asked.push(`${at} ${init.body}`);
+            if (at === "/proxy/accounts/graphql") return json({ data: { a0: { authService: "auth-delg" }, a1: null, a2: { authService: "auth-sig" } } });
+            return init.body.includes('"chat"') ? json({ data: { o0: { owner: "root" }, a0: "auth-delg" } }) : json({ data: { o0: { owner: "producers+3" }, a0: "producers" } });
+        });
+        connectRoles(registry(noPlugin), () => "alice");
+        return asked;
+    };
+    it("ASKED OF THE CHAIN through the dock's own host: ONE request of the accounts service for all the names, then one of the owners' service for each owner above them", async () => {
+        const asked = answering();
+        expect({ grid: await roles.startingGrid(["chat", "ghost", "shop"]), asked }).toEqual({
+            grid: ["chat"],
+            asked: [
+                '/proxy/accounts/graphql { a0: getAccount(accountName: "chat") { authService } a1: getAccount(accountName: "ghost") { authService } a2: getAccount(accountName: "shop") { authService } }',
+                '/proxy/auth-delg/graphql { o0: owner(account: "chat") { owner } a0: ownerAuth(account: "chat") }',
+                '/proxy/auth-delg/graphql { o0: owner(account: "root") { owner } a0: ownerAuth(account: "root") }',
+            ],
+        });
+    });
+    it("a name that is no account's is put into no question, and is not in the grid", async () => {
+        const asked = answering();
+        await roles.startingGrid(["chat", "Not An App", 'x") { y } z: getAccount(accountName: "ghost', "shop-"]);
+        expect(asked[0]).toBe('/proxy/accounts/graphql { a0: getAccount(accountName: "chat") { authService } }');
+    });
+    it("an owner's name that is not an account's is put into no question: not the producers', and not in the grid", async () => {
+        const asked: string[] = [];
+        vi.stubGlobal("fetch", async (at: string, init: { body: string }) => (asked.push(init.body), at === "/proxy/accounts/graphql" ? json({ data: { a0: { authService: "auth-delg" } } }) : json({ data: { o0: { owner: 'x") { owner } }' }, a0: "auth-delg" } })));
+        connectRoles(registry(noPlugin), () => "alice");
+        expect({ grid: await roles.startingGrid(["chat"]), requests: asked.length }).toEqual({ grid: [], requests: 2 });
+    });
+    it("THE NODE REFUSED: the question fails; it does not answer 'no app'", async () => {
+        vi.stubGlobal("fetch", async () => json({ error: "busy" }, 503));
+        connectRoles(registry(noPlugin), () => "alice");
+        await expect(roles.startingGrid(["chat"])).rejects.toThrow(COULD_NOT_ASK);
     });
 });
 
@@ -307,109 +411,12 @@ describe("the rows that make an account (roles-hooks makeAccountWays)", () => {
         expect(mayFrame({ app: SHARED_AUTH, inDock: false, networksOwn: isNetworksOwn({ listed: true, offered: menuOffers(SHARED_AUTH), standing: undefined }) })).toBe(false);
     });
 
-    // (HOW A ROW IS DRAWN, and that the panel's rows are these, is held where they are drawn: account-ways.test.ts.)
     it("are drawn a finger high, and pressed open the row's own page in the dock", () => {
         const css = readFileSync(new URL("./dock.css", import.meta.url), "utf8");
         expect(css).toMatch(/\.item\.make \{ min-height: 44px; \}/);
         const main = readFileSync(new URL("./main.ts", import.meta.url), "utf8");
+        expect(main).toContain('class: "item make", type: "button", id: row.id, "data-do": "make-account", "data-make": row.id }, row.label)');
         expect(main).toContain("return show(make.app, make.path, true, undefined, \"pressed\");");
-    });
-
-    it("ARE DRAWN ONLY WHERE THE DOCK WOULD FRAME THEIR PAGE (makeWaysDrawn): every row by the one test, asked of the row's own service, in the list's order", () => {
-        const rows = makeAccountWays();
-        expect(makeWaysDrawn(rows, () => true)).toEqual(rows);
-        expect(makeWaysDrawn(rows, () => false)).toEqual([]);
-        expect([SHARED_AUTH, OWNED_AUTH].map((only) => makeWaysDrawn(rows, (app) => app === only).map((row) => row.id))).toEqual([["me-make-shared"], ["me-make-owned"]]);
-    });
-});
-
-describe("the asking for the rows that make an account (roles-hooks makeWaysAsker): each service once, and again only where no answer is kept", () => {
-    const OURS: Standing = { there: true, producers: true };
-    const NONE: Standing = { there: false, producers: false };
-    /** The dock's side as the test keeps it: the answers kept, each asking as it was put (answered by the test), and how often an answer was drawn. */
-    const dock = () => {
-        const kept = new Map<string, Standing>();
-        const asked: { app: string; say: (said: { answer: Standing } | undefined) => void; fail: () => void }[] = [];
-        const drawn: string[] = [];
-        const asker = makeWaysAsker<Standing>({
-            rows: makeAccountWays,
-            standing: (app) => kept.get(app),
-            askChain: (app) => new Promise((say, fail) => asked.push({ app, say, fail: () => fail(new Error("the node refused")) })),
-            keepChain: (app, answer) => void kept.set(app, answer),
-            // (What is kept at the moment the panel is drawn for an answer.)
-            kept: () => void drawn.push([...kept.keys()].join("+")),
-        });
-        return { asker, kept, asked, drawn };
-    };
-    /** The promises' own turns, and no clock. */
-    const turns = async () => {
-        for (let n = 0; n < 40; n++) await Promise.resolve();
-    };
-
-    it("THE DOCK HAS STARTED AS THE ACCOUNT: each row's service is asked about ONCE; each answer is kept as it comes, WHATEVER IT SAYS, and the panel is drawn with it", async () => {
-        const d = dock();
-        void d.asker.run();
-        expect(d.asked.map((a) => a.app)).toEqual([OWNED_AUTH, SHARED_AUTH]);
-        d.asked[1].say({ answer: NONE });
-        await turns();
-        d.asked[0].say({ answer: OURS });
-        await turns();
-        expect([...d.kept]).toEqual([[SHARED_AUTH, NONE], [OWNED_AUTH, OURS]]);
-        // (Drawn at each answer, with what was kept by then.)
-        expect(d.drawn).toEqual([SHARED_AUTH, `${SHARED_AUTH}+${OWNED_AUTH}`]);
-    });
-
-    it("THE PANEL IS OPENED while an asking is still on its way: nothing is asked a second time", async () => {
-        const d = dock();
-        void d.asker.run();
-        void d.asker.run();
-        await turns();
-        expect(d.asked.map((a) => a.app)).toEqual([OWNED_AUTH, SHARED_AUTH]);
-    });
-
-    it("THE PANEL IS OPENED with every answer kept: nothing is asked, 'there is no such account' being an answer", async () => {
-        const d = dock();
-        void d.asker.run();
-        expect(d.asked.length).toBe(2);
-        d.asked[0].say({ answer: OURS });
-        d.asked[1].say({ answer: NONE });
-        await turns();
-        void d.asker.run();
-        expect(d.asked.length).toBe(2);
-    });
-
-    it("IT COULD NOT BE ASKED (no answer, or the asking failed): nothing is kept and nothing drawn; the next opening asks about THAT service again, and about no other", async () => {
-        const d = dock();
-        void d.asker.run();
-        expect(d.asked.length).toBe(2);
-        d.asked[0].say(undefined);
-        d.asked[1].say({ answer: OURS });
-        await turns();
-        expect([[...d.kept.keys()], d.drawn]).toEqual([[SHARED_AUTH], [SHARED_AUTH]]);
-        void d.asker.run();
-        expect(d.asked.map((a) => a.app)).toEqual([OWNED_AUTH, SHARED_AUTH, OWNED_AUTH]);
-        d.asked[2].fail();
-        await turns();
-        void d.asker.run();
-        expect([d.asked.map((a) => a.app), [...d.kept.keys()]]).toEqual([[OWNED_AUTH, SHARED_AUTH, OWNED_AUTH, OWNED_AUTH], [SHARED_AUTH]]);
-    });
-
-    it("ANOTHER ACCOUNT, OR NOBODY (clear): an answer that comes late is kept for nobody and draws nothing, and the new account's own asking is put at once", async () => {
-        const d = dock();
-        void d.asker.run();
-        d.asker.clear();
-        void d.asker.run();
-        expect(d.asked.map((a) => a.app)).toEqual([OWNED_AUTH, SHARED_AUTH, OWNED_AUTH, SHARED_AUTH]);
-        d.asked[0].say({ answer: OURS });
-        d.asked[1].say({ answer: OURS });
-        await turns();
-        expect([[...d.kept], d.drawn]).toEqual([[], []]);
-        // (The late answer does not end the new account's asking either: it is still on its way, and is not put again.)
-        void d.asker.run();
-        expect(d.asked.length).toBe(4);
-        d.asked[3].say({ answer: NONE });
-        await turns();
-        expect([...d.kept]).toEqual([[SHARED_AUTH, NONE]]);
     });
 });
 
