@@ -1,4 +1,4 @@
-import { accountNamePattern } from "../../../../shared-ui/lib/account-form.ts";
+import { accountNamePattern } from "../shared/lib/account-form.ts";
 // A HOST, for an app in the dock (main.ts, "a host"). ONE RULE: an app's
 // plugin reaches a host, under the network's root or outside it, only where
 // the person's list at the supervisor has a line for (the app, the host)

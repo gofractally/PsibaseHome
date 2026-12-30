@@ -22,7 +22,7 @@
 // loaded in a test; a walk on a node shows them.
 import { afterEach, describe, expect, it, vi } from "vitest";
 
-import { accountName, accountNumber } from "../../../CommonApi/common/packages/common-lib/src/account-number";
+import { accountName, accountNumber } from "../common/account-number";
 import { MESSAGE, PROTOCOL, READY, REQUEST, startCarrier } from "./carry";
 import type { Parted } from "./desk";
 import { type Keeper, placeForRound, takeFragment } from "./kept-fragment";

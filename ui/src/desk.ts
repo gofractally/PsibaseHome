@@ -11,7 +11,7 @@
 // a device kept of the stars of before is carried as it is: `favs`, below.)
 
 /** An account's name, and so a label of a host name: nothing else is made into an address. */
-import { appNamePattern } from "../../../../shared-ui/lib/account-form.ts";
+import { appNamePattern } from "../shared/lib/account-form.ts";
 import { type Approved, cleanApproved } from "./hosts-core";
 import { keptLayout } from "./launcher-kept";
 import type { Layout } from "./launcher-layout";

@@ -10,7 +10,7 @@
 // again here because Home shows it. Text that is not so is never cut to fit: it is not shown.
 //
 // Nothing here touches the page, and nothing runs on a clock.
-import { appNamePattern } from "../../../../shared-ui/lib/account-form.ts";
+import { appNamePattern } from "../shared/lib/account-form.ts";
 import type { BackgroundActed, BackgroundAsked, BackgroundOver, BackgroundRow, BackgroundSaid, BackgroundWhy } from "./hooks";
 
 /** The most characters of the reason an app gives when it asks, and of its words for a transaction it sent. */

@@ -6,8 +6,8 @@ import fs from "fs";
 import path from "path";
 import { afterEach, describe, expect, it, vi } from "vitest";
 
-import { loadSchema, prepareArtifact } from "../../../../../external/psio/js/src/index";
-import { type PqlResponse, loadPrepared } from "../../../../../external/psio/js/src/pql-prepared";
+import { loadSchema, prepareArtifact } from "../psio/index";
+import { type PqlResponse, loadPrepared } from "../psio/pql-prepared";
 import type { LiveItem } from "./carry";
 import type { BackgroundActed, BackgroundAsked, BackgroundOver, BackgroundRow, BackgroundSaid, Door, ErasedSaid, HomeHooks, Live, SignedAsked, SignedElsewhere, SignedLine, SignedMissed, SignedOver, SignedSaid, Watch } from "./hooks";
 import { STORE_PAGE, type Queries, hooksLive } from "./hooks-live";

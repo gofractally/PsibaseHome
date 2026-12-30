@@ -2,10 +2,10 @@
 // packages/local/XIntro): the records of services/local/XIntro.hpp, packed (pssz) and unpacked by psio's JS.
 // Nothing on that socket is JSON, and no byte of it is laid out by hand here.
 // (A file of its own: psio is most of what this weighs, and the dock loads it when it first connects, not to draw.)
-import { bytes, list, optional, record, u8, u32, u64 } from "../../../../../external/psio/js/src/types";
+import { bytes, list, optional, record, u8, u32, u64 } from "../psio/types";
 
-import { accountName, accountNumber } from "../../../../shared-ui/lib/account-codec";
-import { accountResolver, type AccountLookup } from "../../../../shared-ui/lib/account-resolver";
+import { accountName, accountNumber } from "../shared/lib/account-codec";
+import { accountResolver, type AccountLookup } from "../shared/lib/account-resolver";
 
 const nameToNumber = (name: string): bigint => {
     const number = accountNumber(name);

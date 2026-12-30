@@ -3,7 +3,7 @@ import fs from "node:fs";
 import path from "node:path";
 import { describe, expect, it } from "vitest";
 
-import { accountName, accountNumber } from "../../../CommonApi/common/packages/common-lib/src/account-number";
+import { accountName, accountNumber } from "../common/account-number";
 import { enterAsked, enterHeard, listedRow, makeLoadNotes } from "./enter-ask";
 
 const FRAME = { inFront: true, approval: false, left: false };

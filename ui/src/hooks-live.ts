@@ -28,8 +28,8 @@
 // ERASING WHAT THIS BROWSER KEPT (hooks.ts `EraseHooks`) is the supervisor's frame's to do, in its own storage: whether
 // it takes the word, and the word, go through the same door (carry.ts `eraseTaken`, `eraseKept`; Supervisor
 // host/erase-dock.ts). Nothing here runs on a clock.
-import type { PqlPrepared, PqlResponse } from "../../../../../external/psio/js/src/pql-prepared";
-import { accountNamePattern, appNamePattern } from "../../../../shared-ui/lib/account-form.ts";
+import type { PqlPrepared, PqlResponse } from "../psio/pql-prepared";
+import { accountNamePattern, appNamePattern } from "../shared/lib/account-form.ts";
 import { HOSTS_APP, KEY_ROOTS_APP, PROFILE_APP, REGISTRY_APP } from "./asks";
 import { DOCK } from "./carry";
 import type { BackgroundActed, BackgroundAsked, BackgroundOver, BackgroundRow, ChangedKey, ChangedKeys, Door, HomeHooks, Live, Receipt, SignedAsked, SignedElsewhere, SignedLine, SignedMissed, SignedOver, Watch } from "./hooks";

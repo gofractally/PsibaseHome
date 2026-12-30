@@ -1,4 +1,4 @@
-import { appNamePattern } from "../../../../shared-ui/lib/account-form.ts";
+import { appNamePattern } from "../shared/lib/account-form.ts";
 // ONE SUPERVISOR FOR EVERY APP, held by the dock (gofractally/psibase#2444).
 //
 // On a page of its own an app's page makes a hidden frame of the

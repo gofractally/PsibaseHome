@@ -3,7 +3,7 @@
 // of its own, and what is in front once a role is entered or left.
 import { describe, expect, it } from "vitest";
 
-import { openSettings } from "../../../CommonApi/common/packages/common-lib/src/settings";
+import { openSettings } from "../common/settings";
 import { mayFrame, waitsForList } from "./arrive";
 import { HOME_SETTINGS, type HomeSettings, MAX_APPS, cleanSettings, frameAllow, mayReachClosed } from "./desk";
 import { START_KEY, added, arranged, fileSeen, frontAfter, gridList, gridOf, knownAtOnce, listWith, listWithout, mayChange, removed, startCopy, watchedFile } from "./grid";

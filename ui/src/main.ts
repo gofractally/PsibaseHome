@@ -45,7 +45,7 @@
 // list says of it. And THE WELCOME of a new account ("the welcome", below)
 // is an itinerary of the dock's: an app's own welcome page (one after the
 // other, where there are several), and then that landing page.
-import { type Appearance, type Settings, DOCK_APP, account, keepPreferences, openSettings, preferences } from "@psibase/common-lib/account";
+import { type Appearance, type Settings, DOCK_APP, account, keepPreferences, openSettings, preferences } from "@psibase/common-lib";
 
 import { askUntilAnswered, unreachedWords, nextWait } from "./reach";
 // (What the dock keeps on this device is filed by network: its two stores, and where this load's chain id comes from.)
@@ -60,7 +60,7 @@ import { accountWayRows } from "./account-ways";
 import { ACCOUNT_ROW, KIND_ROOTS, type Asked, type Carrier, type KeyRow, type PageId, CARRIES, startCarrier } from "./carry";
 import { PROFILE_APP, dockMayAsk, mayAskApps, throughHome } from "./asks";
 // (What the dock shows of another app's state, and what it does there: asked of the one hooks module, whichever the build has.)
-import { hooks } from "#hooks";
+import { hooks } from "./hooks-live";
 import type { ChangedKey } from "./hooks";
 // (`always`: a watch of what is known without asking. Named so here, where `known` is the start's own word.)
 import { asked, known as always, mapped } from "./watch";
@@ -68,7 +68,7 @@ import { introLink } from "./intro-link";
 import { isAccount, peerRouter } from "./peer";
 import { schemaCheck } from "./peer-schema";
 // (The one list of what each app is called: read as text, as it is written.)
-import names from "../../../../../rust/psibase_client_plugin/apps.txt?raw";
+import names from "../psibase/apps.json";
 import { mountLauncher } from "./launcher-mount";
 import { mountBackground } from "./background";
 import { BACKGROUND_SECTION, switchesWhileShown } from "./background-core";
@@ -96,7 +96,7 @@ import { stageUnderPanel } from "./panel-stage";
 import { seeded, withoutStars } from "./starred";
 import { submitAsked } from "./submit-asked";
 import { NOT_READ, sendRead } from "./submit-read";
-import { accountNumber } from "../../../CommonApi/common/packages/common-lib/src/account-number";
+import { accountNumber } from "../common/account-number";
 import "./dock.css";
 import { sheetHeight } from "./ask-sheet";
 import "./roles.css";

@@ -10,7 +10,6 @@
 //     Beside it: the version, the size, where it comes from, and its SHA-256 to check the file against.
 //   - NO BUILD, NO BUTTON: "Not built for <platform> yet", and the way to build from source.
 import { type DownloadFile, type Downloads, type Platform, listAddress, NOT_NOTARIZED, UNPUBLISHED, buttonOf, fileAddress, filesHost, fromFiles, notBuilt, offerOf, platformName, platformOf, readDownloads, sizeText } from "./downloads-core";
-import "./downloads.css";
 import { type Who, mayAskApps } from "./asks";
 import { readPjson } from "./pjson";
 

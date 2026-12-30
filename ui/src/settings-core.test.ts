@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 
-import { openSettings } from "../../../CommonApi/common/packages/common-lib/src/settings";
+import { openSettings } from "../common/settings";
 import { HOME_SETTINGS, type HomeSettings, cleanSettings, closed, opened, read } from "./desk";
 import { frontAfter, listWith } from "./grid";
 import { ownPage } from "./own-page";

@@ -42,7 +42,7 @@
 // FOR (one it was told a blob came from); none: every instance of that account. A label, not a key.
 //
 // Nothing here touches the document, the network or a clock of its own: tested without a browser.
-import { accountNamePattern, appNamePattern } from "../../../../shared-ui/lib/account-form.ts";
+import { accountNamePattern, appNamePattern } from "../shared/lib/account-form.ts";
 import type { PageId } from "./carry";
 import type { Watch } from "./hooks";
 import type { Delivery, Link } from "./intro-link";

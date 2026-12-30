@@ -1,6 +1,6 @@
 // The dock as an installed app: what is decided without a browser (pwa.ts
 // does the rest). README, "Installed as an app".
-import { appNamePattern } from "../../../../shared-ui/lib/account-form.ts";
+import { appNamePattern } from "../shared/lib/account-form.ts";
 
 /**
  * Where the installed app was when it was last put away: the dock's own address, for the next launch. FILED BY

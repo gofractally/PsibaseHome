@@ -1,4 +1,4 @@
-import { accountNamePattern, appNamePattern } from "../../../../shared-ui/lib/account-form.ts";
+import { accountNamePattern, appNamePattern } from "../shared/lib/account-form.ts";
 // A VISITOR'S HOME ASKS NOTHING OF OTHER APPS.
 //
 // Home's page asks other apps through its own host (its content policy lets it ask nowhere else), and it does so

@@ -7,7 +7,7 @@
 // e2e/address-reload.mjs asks a real node. The worker's rule is the worker's own (sw-core.ts `routeOf`).
 import { describe, expect, it } from "vitest";
 
-import listed from "../../site-settings/_routes?raw";
+import listed from "../../site/_routes?raw";
 import { address, parse } from "./desk";
 import { ROUTES, routeOf } from "./sw-core";
 import { type Site, nodeAnswers, routesOf } from "./test/node-site";
