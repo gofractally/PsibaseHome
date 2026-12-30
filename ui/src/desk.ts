@@ -306,6 +306,19 @@ export const closed = (desk: Desk, app: string) => {
 // A page that is loaded would otherwise go on running as the account, behind a gate that only refuses to load it
 // again: review 3, "a removed app keeps running". The desk's part of it is `closed`, above.)
 
+/**
+ * FUEL AS ONE NUMBER: how full the account's fuel is, in whole percent of its capacity, rounded DOWN (a tank that is
+ * not full never reads 100) and held to 0..100. Both amounts are whole numbers of the billing token's smallest unit,
+ * in decimal digits, as the resource service's plugin says them (`fuel()`: `balance`, `capacity`). Undefined: the
+ * figures are not such numbers, or there is no capacity to be a share of; nothing is guessed.
+ */
+export const fuelPercent = (balance: unknown, capacity: unknown): number | undefined => {
+    if (typeof balance !== "string" || typeof capacity !== "string" || !/^\d{1,30}$/.test(balance) || !/^\d{1,30}$/.test(capacity)) return undefined;
+    const [have, full] = [BigInt(balance), BigInt(capacity)];
+    if (full === 0n) return undefined;
+    return Number(have >= full ? 100n : (have * 100n) / full);
+};
+
 /** What an app says of itself, as the dock shows it: its words, cut short, one line. */
 export const said = (title: unknown): string =>
     typeof title === "string"
@@ -466,6 +479,8 @@ export interface HomeSettings {
      * `listWithout`); arranging the home screen writes `launcher`, never this.
      */
     apps?: string[];
+    /** Personal permission for confirmed additions in the foreground App Store. */
+    storeAdds?: boolean;
     favourites?: string[];
     /**
      * "MAY REACH ME WHEN CLOSED", app by app, where the account said so: whether another account's page of that app
@@ -659,6 +674,7 @@ export const cleanSettings = (values: Record<string, unknown>): Partial<HomeSett
     // (The account's list: app names, each once, in their order. What is not a list is no list: the key is left out.)
     ...(Array.isArray(values.apps) ? { apps: [...new Set(values.apps.filter(isApp))].slice(0, MAX_APPS) } : {}),
     ...(Array.isArray(values.favourites) ? { favourites: [...new Set(values.favourites.filter(isApp))].slice(0, MAX_FAVS) } : {}),
+    ...(typeof values.storeAdds === "boolean" ? { storeAdds: values.storeAdds } : {}),
     ...(cleanReach(values.reach) ? { reach: cleanReach(values.reach) } : {}),
     ...(cleanReach(values.media) ? { media: cleanReach(values.media) } : {}),
     ...(cleanReach(values.asks) ? { asks: cleanReach(values.asks) } : {}),

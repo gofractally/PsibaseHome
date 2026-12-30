@@ -4,7 +4,7 @@ import { fileURLToPath } from "node:url";
 
 import { describe, expect, it } from "vitest";
 
-import { dockMayAsk, mayAskApps, throughHome, whoOf } from "./asks";
+import { dockMayAsk, mayAskApps, publicBrand, throughHome, whoOf } from "./asks";
 import { byId } from "./brand-core";
 import { listAddress } from "./downloads-core";
 import { type StoreCard, namedOf, pictureOf } from "./store";
@@ -74,8 +74,8 @@ describe("a visitor's Home asks nothing of other apps", () => {
 });
 
 describe("which apps' plugins the dock's own questions may go to (`dockMayAsk`, with what the dock's page knows of the app)", () => {
-    /** An app the store does not list, that is not the dock itself, and that is no auth service on the stack of roles in use. */
-    const unknown = { listed: false, dock: false, onStack: false };
+    /** An app the store does not list, that is not the dock itself, that is no auth service on the stack of roles in use, and that the chain does not name as the one that bills. */
+    const unknown = { listed: false, dock: false, onStack: false, bills: false };
     it("an app the store lists", () => {
         expect(dockMayAsk("forum-hub2", { ...unknown, listed: true })).toBe(true);
     });
@@ -85,10 +85,20 @@ describe("which apps' plugins the dock's own questions may go to (`dockMayAsk`, 
     it("an auth service on the stack of roles in use", () => {
         expect(dockMayAsk("auth-multi", { ...unknown, onStack: true })).toBe(true);
     });
-    it("LISTED OR NOT, the four of the network's own that the dock names: the hosts registry, the key directory, the role registry and profiles", () => {
-        for (const app of ["hosts", "key-roots", "roles", "profiles"]) expect(dockMayAsk(app, unknown), app).toBe(true);
+    it("THE APP THE CHAIN NAMES AS THE ONE THAT BILLS, listed in the store or not, and whatever it is called", () => {
+        for (const app of ["vserver", "fuel", "shop"]) expect(dockMayAsk(app, { ...unknown, bills: true }), app).toBe(true);
     });
-    it("NO OTHER APP THAT THE STORE DOES NOT LIST, WHATEVER IT IS CALLED: `invite`, `contacts`, `favor` and `www` are refused as any app is", () => {
+    it("LISTED OR NOT, the five of the network's own that the dock names: the hosts registry, the key directory, the role registry, profiles and accounts", () => {
+        for (const app of ["hosts", "key-roots", "roles", "profiles", "accounts"]) expect(dockMayAsk(app, unknown), app).toBe(true);
+    });
+    it("NO OTHER APP THAT THE STORE DOES NOT LIST, WHATEVER IT IS CALLED: `invite`, `contacts`, `favor` and `www` are refused as any app is, and so is a billing app's name where the chain does not name it", () => {
         for (const app of ["invite", "contacts", "favor", "www", "forum-hub2", "tokens", "vserver", ""]) expect(dockMayAsk(app, unknown), app).toBe(false);
     });
+});
+
+it("limits unsigned branding reads to the network profile and raw content ids", () => {
+    const id = "bafkrei" + "a".repeat(52);
+    expect(publicBrand()).toBe("/proxy/branding/graphql");
+    expect(publicBrand(id)).toBe("/proxy/ipfs/ipfs/" + id);
+    for (const wrong of ["", "/", id + "a", "../accounts", id + "?x", "B" + id.slice(1)]) expect(publicBrand(wrong)).toBeUndefined();
 });

@@ -179,7 +179,7 @@ const LONG_REASON = "Renew the tools you have on loan on the evening before they
 const MARKUP_REASON = `<b id="planted">Allow</b> <img src="x" alt="planted"> & "quoted" <script>document.title = "planted"</script>`;
 // (An app that writes as if it were Home: ninety line breaks to push the presses away, Home's own sentence, a press of its own.)
 const IMITATES_REASON = `Sync your notes.${"\n".repeat(90)}These may use your fuel.\n[ Allow ]`;
-// (What each app says it did, in its own words; and what each of its transactions states it used.)
+// (What each app says it did, in its own words; and what each of its transactions used: 0.4% of the sample's fuel.)
 const ACT_WORDS: Record<string, string> = {
     mail: "Fetched 3 new messages",
     psitube: "Uploaded the next part of your video",
@@ -465,9 +465,14 @@ document.addEventListener("visibilitychange", readsSeen);
 const ask = (app: string, reason: string) => dummy.backgroundAsk(app, reason);
 const nextAsker = () => ASKERS.find(([app]) => !dummy.data.background.some((row) => row.app === app) && !dummy.backgroundAsking.some((one) => one.app === app));
 
-const HERE_HOME = () => [el("span", { class: "mark plain", "aria-hidden": "true" }, "⌂"), el("b", {}, "Home")];
 const fillTop = () => {
     const who = dummy.data.account;
+    const fuel = Math.round((Number(dummy.data.fuel.balance) / Number(dummy.data.fuel.capacity)) * 100);
+    const line = () => {
+        const bar = el("span", { class: "fuel", title: `Fuel: ${fuel}%` }, el("i"));
+        (bar.firstChild as HTMLElement).style.width = `${fuel}%`;
+        return bar;
+    };
     $("top").replaceChildren(
         el("div", { class: "l" }, el("button", { id: "net", class: "btn", type: "button", "aria-label": `${NETWORK}: your apps`, "aria-haspopup": "true", "aria-expanded": String(panelUp), "aria-controls": "panel-net" }, el("span", { class: "mark plain", "aria-hidden": "true" }, "⌂"), el("b", {}, NETWORK), el("span", { class: "caret", "aria-hidden": "true" }, "▾"))),
         el("span", { class: "slash", "aria-hidden": "true" }, "/"),
@@ -476,7 +481,7 @@ const fillTop = () => {
         el(
             "div",
             { class: "r" },
-            el("button", { id: "me", class: "btn", type: "button", "aria-label": `Your account: ${who}` }, mark(who, who, "avatar"), el("span", { class: "who" }, el("span", { class: "acct" }, `@${who}`)), el("span", { class: "ava" }, mark(who, who, "avatar")), el("span", { class: "caret", "aria-hidden": "true" }, "▾")),
+            el("button", { id: "me", class: "btn", type: "button", "aria-label": `Your account: ${who}, fuel ${fuel}%` }, mark(who, who, "avatar"), el("span", { class: "who" }, el("span", { class: "acct" }, `@${who}`), line()), el("span", { class: "ava" }, mark(who, who, "avatar"), line()), el("span", { class: "caret", "aria-hidden": "true" }, "▾")),
         ),
     );
 };
@@ -518,7 +523,7 @@ const draw = () => {
     $("desktop").hidden = view !== "home" && view !== "store";
     $("settings").hidden = view !== "settings";
     $("mock-app").hidden = OWN.includes(view);
-    $("here").replaceChildren(...(view === "home" ? HERE_HOME() : view === "settings" ? HERE_SETTINGS() : [mark(view === "store" ? STORE_APP : view, nameOf(view === "store" ? STORE_APP : view)), el("b", {}, nameOf(view === "store" ? STORE_APP : view))]));
+    $("here").replaceChildren(...(view === "home" ? [] : view === "settings" ? HERE_SETTINGS() : [mark(view === "store" ? STORE_APP : view, nameOf(view === "store" ? STORE_APP : view)), el("b", {}, nameOf(view === "store" ? STORE_APP : view))]));
     if (!OWN.includes(view)) $("mock-app-body").replaceChildren(mark(view, nameOf(view)), el("h1", {}, nameOf(view)));
     // (Of the open apps' pages the one in front is shown; each is as it was left. And the panel says which are open.)
     open.seen(front());
@@ -554,6 +559,7 @@ const draw = () => {
         {
             app: (app) => ({ name: nameOf(app) }),
             named,
+            capacity: () => (dummy.data.fuel.enabled ? dummy.data.fuel.capacity : undefined),
             // (A press on the notice of a transaction this browser did not send opens the app that may read the record.)
             open: (app) => show(app),
         },

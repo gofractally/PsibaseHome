@@ -6,7 +6,7 @@ import names from "../../../../../rust/psibase_client_plugin/apps.txt?raw";
 import page from "../index.html?raw";
 
 import { openSettings } from "../../../CommonApi/common/packages/common-lib/src/settings";
-import { type HomeSettings, comesBack, HOME_SETTINGS, accountWays, asksAllowing, asksBlocking, goneApps, mayAsk, cleanSettings, mayReachClosed, mayUseMedia, frameAllow, settingsKeyOf, MAX_APPS, MAX_FAVS, MAX_ICON, appsOf, isIcon, readIcons, markPicture, address, closed, deskOf, isRoute, opened, originOf, parse, read, said, widthClass, whyNotShown, parted, partedNote, noteLines, isWelcomeRoute, welcomeAsked, welcomeSteps, STORE_KEY, isShown, makeFront, welcomeOnStart, ownPagePaints, waitsPlain, welcomeLater, welcomeUnderWay, waitingWelcomeFires, welcomeEnds } from "./desk";
+import { type HomeSettings, comesBack, HOME_SETTINGS, accountWays, asksAllowing, asksBlocking, goneApps, mayAsk, cleanSettings, mayReachClosed, mayUseMedia, frameAllow, settingsKeyOf, MAX_APPS, MAX_FAVS, MAX_ICON, appsOf, fuelPercent, isIcon, readIcons, markPicture, address, closed, deskOf, isRoute, opened, originOf, parse, read, said, widthClass, whyNotShown, parted, partedNote, noteLines, isWelcomeRoute, welcomeAsked, welcomeSteps, STORE_KEY, isShown, makeFront, welcomeOnStart, ownPagePaints, waitsPlain, welcomeLater, welcomeUnderWay, waitingWelcomeFires, welcomeEnds } from "./desk";
 import { type Known, whatGoes } from "./what-goes";
 
 describe("the dock's addresses", () => {
@@ -218,6 +218,24 @@ describe("the stars a device kept before the account had settings", () => {
     });
 });
 
+describe("fuel as one number (`fuelPercent`): the tank's balance as a share of its capacity", () => {
+    it("is whole percent, rounded down, held to 0..100", () => {
+        expect(fuelPercent("72", "100")).toBe(72);
+        expect(fuelPercent("0", "100000")).toBe(0);
+        expect(fuelPercent("99999", "100000")).toBe(99);
+        expect(fuelPercent("100000", "100000")).toBe(100);
+        expect(fuelPercent("250000", "100000")).toBe(100);
+        expect(fuelPercent("123456789012345678901234", "246913578024691357802468")).toBe(50);
+    });
+    it("says nothing where the figures are not whole numbers of the smallest unit, or there is no capacity", () => {
+        expect(fuelPercent("7.5", "10")).toBeUndefined();
+        expect(fuelPercent(7, 10)).toBeUndefined();
+        expect(fuelPercent("5", "0")).toBeUndefined();
+        expect(fuelPercent("-1", "10")).toBeUndefined();
+        expect(fuelPercent(undefined, "10")).toBeUndefined();
+    });
+});
+
 describe("the welcome of a new account", () => {
     // (Apps of a network built on this one stand among the account's: none of them is a step, whatever it is called.)
     const installed = ["tokens", "favor", "contacts", "profiles", "forum"];
@@ -403,7 +421,8 @@ describe("the look is the person's choice", () => {
         const dark = palette.slice(palette.indexOf(":root {"), palette.indexOf("@media (prefers-color-scheme: light)"));
         const light = palette.slice(palette.indexOf("@media (prefers-color-scheme: light)"), palette.indexOf("* { box-sizing"));
         expect(names(light)).toEqual(names(dark));
-        expect(names(light).length).toBe(12);
+        expect(names(light)).toContain("--psinet-ink");
+        expect(names(light).length).toBe(13);
     });
 });
 

@@ -10,6 +10,8 @@
        under it are always one shell. */
     --bg: #0b0d12;
     --bar: #151923;
+    --psinet-ink: #ffb125;
+    --psinet-filter: brightness(1.7);
     --line: #262c3a;
     --text: #e8eaf0;
     --dim: #8b93a7;
@@ -33,6 +35,8 @@
     :root {
         --bg: #f4f5f8;
         --bar: #ffffff;
+        --psinet-ink: #251d14;
+        --psinet-filter: none;
         --line: #d5d9e3;
         --text: #14171f;
         --dim: #566074;
@@ -76,10 +80,27 @@ img.mark.icon { background: none; object-fit: cover; padding: 0; }
 .caret { color: var(--dim); font-size: 14px; }
 .slash { color: var(--dim); }
 #here { padding: 0 9px; white-space: nowrap; }
-/* The account's name; on a phone its picture alone. */
-.who, .ava { display: inline-grid; line-height: 1.2; }
+/* The network button alone identifies the launcher and the visitor welcome. */
+#here:empty, #top:has(#here:empty) .slash { display: none; }
+/* The three bars use the network profile image. The word follows Home's
+   palette and yields to the original button text in forced colors. */
+#top #net.psinet #net-logo { width: 28px; height: 28px; border-radius: 0; filter: var(--psinet-filter); }
+@supports (mask-image: url("")) {
+    @media (forced-colors: none) {
+        #net.psinet b {
+            width: 76px; height: 24px; color: transparent; background: var(--psinet-ink);
+            mask: url("../artwork/psinet-name.svg") left center / contain no-repeat;
+        }
+    }
+}
+/* The account's name with its fuel as a thin underline; on a phone the same line under the picture. */
+.who, .ava { position: relative; display: inline-grid; padding-bottom: 5px; line-height: 1.2; }
+.fuel { display: block; height: 5px; border-radius: 3px; background: var(--track); overflow: hidden; }
+.fuel i { display: block; height: 100%; background: var(--ok); border-radius: inherit; }
+.fuel.low i { background: var(--warn); }
+.who .fuel, .ava .fuel { position: absolute; left: 0; right: 0; bottom: 0; height: 3px; border-radius: 2px; }
 /* NO NETWORK IS SAID IN WORDS, under the account's name, only while the page's own host is not connected
-   (host-link.ts `networkWords`). Nothing else changes: every value stays as last seen. */
+   (host-link.ts `networkWords`). Nothing else changes: every value stays as last seen, the fuel line too. */
 .who .off { font-size: 11px; line-height: 1.1; color: var(--dim); }
 #me .ava { display: none; }
 
@@ -101,7 +122,8 @@ body[data-width="narrow"] #top .mark, body[data-width="narrow"] #top .avatar { w
 body[data-width="narrow"] #top .avatar { border-radius: 50%; }
 body[data-width="narrow"] #here { gap: 7px; padding: 0 4px; }
 body[data-width="narrow"] #here b { font-size: 17px; }
-body[data-width="narrow"] #net b { display: none; }
+body[data-width="narrow"] #top:has(#here:empty) { display: flex; justify-content: space-between; }
+body[data-width="narrow"] #top:has(#here:not(:empty)) #net b { display: none; }
 body[data-width="narrow"][data-signed="in"] #me .who, body[data-width="narrow"][data-signed="in"] #me .caret, body[data-width="narrow"][data-signed="in"] #me > .avatar { display: none; }
 body[data-width="narrow"][data-signed="in"] #me .ava { display: inline-grid; }
 
@@ -166,6 +188,10 @@ body[data-width="narrow"] .choice small { font-size: 15px; }
 .close { flex: none; display: grid; place-items: center; width: 32px; height: 32px; padding: 0; border: 0; border-radius: 8px; background: none; color: var(--dim); font-size: 18px; line-height: 1; }
 .close:hover { background: var(--hi); color: var(--text); }
 .close:focus-visible { outline: 2px solid var(--acc); outline-offset: -2px; }
+/* The fuel section: one link. */
+.fuel-row { display: block; }
+.fuel-row .line { display: flex; justify-content: space-between; gap: 8px; }
+.fuel-row .fuel { margin-top: 6px; }
 /* The open apps as a grid (a phone). */
 .grid { display: none; }
 
@@ -476,6 +502,8 @@ body[data-carried-hold] #carried [data-do="carried-add"] { pointer-events: none;
 body[data-width="narrow"] #carried { flex-direction: column; align-items: stretch; font-size: 15px; padding-top: 10px; padding-bottom: 10px; }
 body[data-width="narrow"] #carried code { font-size: 14px; }
 body[data-width="narrow"] #carried .press { min-height: 44px; }
+#welcome-logo.psinet { filter: var(--psinet-filter); }
+#welcome-logo:not([hidden]) { display: block; margin: 0 auto 16px; border-radius: 22%; }
 #welcome .row { justify-content: center; }
 
 /* ---- Settings: the dock's own page for the account's settings (settings.ts), where an app's page would be. Wide:
@@ -516,3 +544,33 @@ body[data-width="narrow"] #carried .press { min-height: 44px; }
 #settings .st-back { display: inline-flex; align-items: center; gap: 4px; min-height: 44px; min-width: 44px; margin: 0 0 4px -6px; padding: 0 10px 0 6px; border: 0; border-radius: 8px; background: none; color: var(--acc); font: inherit; }
 #settings .st-back:focus-visible { outline: 2px solid var(--acc); outline-offset: -2px; }
 body[data-width="narrow"] #settings .st-main { padding: 8px 16px 40px; }
+
+/* Home owns this prompt. The app stays inert until the user decides. */
+#store-add {
+    width: min(365px, calc(100vw - 32px)); margin: auto; padding: 24px;
+    color: var(--text); border: 1px solid var(--line); border-radius: 20px;
+    background: var(--bar); box-shadow: var(--shadow); overflow-wrap: anywhere;
+}
+#store-add::backdrop { background: rgb(0 0 0 / 48%); }
+#store-add h2 { font-size: 19px; line-height: 1.3; margin: 0 0 10px; }
+#store-add p { color: var(--dim); margin: 0 0 18px; }
+#store-add .press { width: 100%; min-height: 44px; }
+#store-add .press + .press { margin-top: 8px; }
+#store-add .press:disabled { opacity: .55; cursor: default; }
+
+.avatar.coin { position: relative; border-radius: 0; background: transparent; }
+.avatar.coin img { width: 100%; height: 100%; display: block; }
+.avatar.coin .portrait { position: absolute; inset: 0; margin: auto; object-fit: cover; border-radius: 50%; }
+#me-who .avatar.big { width: 48px; height: 48px; }
+
+/* Account menu only. The key warning on the bar always keeps priority. */
+.device-sync { --sync-light: var(--dim); }
+.device-sync[data-phase="synced"] { --sync-light: var(--ok); }
+.device-sync[data-phase="syncing"], .device-sync[data-phase="connecting"] { --sync-light: var(--acc); }
+.device-sync[data-phase="error"], .device-sync[data-phase="locked"] { --sync-light: var(--warn); }
+.device-sync .sync-light { flex: none; width: 8px; height: 8px; margin: 0 12px; border-radius: 50%; background: var(--sync-light); box-shadow: 0 0 0 4px color-mix(in srgb, var(--sync-light) 15%, transparent); }
+.device-sync small { white-space: normal; }
+@media (prefers-reduced-motion: no-preference) {
+    .device-sync[data-phase="syncing"] .sync-light { animation: device-sync 1.4s ease-in-out infinite alternate; }
+    @keyframes device-sync { to { opacity: .45; } }
+}

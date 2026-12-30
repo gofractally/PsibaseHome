@@ -19,13 +19,13 @@
 // above). The test's or the mock's hand puts it to say otherwise: that it does not take the word or has not come up
 // (`eraseTakes`), a failure, or nothing yet (`eraseSays`: an erasing that runs).
 import { appNamePattern } from "../../../../shared-ui/lib/account-form.ts";
-import type { BackgroundActed, BackgroundAsked, BackgroundOver, BackgroundRow, BackgroundWhy, ChangedKey, ErasedSaid, HomeHooks, Receipt, SignedAsked, SignedElsewhere, SignedLine, SignedMissed, SignedOver, SignedRow, SignedWhy, Watch } from "./hooks";
+import type { BackgroundActed, BackgroundAsked, BackgroundOver, BackgroundRow, BackgroundWhy, ChangedKey, ErasedSaid, Fuel, HomeHooks, Money, Receipt, SignedAsked, SignedElsewhere, SignedLine, SignedMissed, SignedOver, SignedRow, SignedWhy, Watch } from "./hooks";
 import type { Role } from "./roles-hooks";
 import { elsewhereOf } from "./signed-wire";
 import type { StoreCard } from "./store";
 
 /** Everything watched, by its name in `HomeHooks`. */
-export type Watched = "changedKeys" | "rolesOf" | "apps" | "featured" | "app" | "settingsFile" | "provider" | "backgroundList" | "signedList";
+export type Watched = "isContact" | "fuel" | "money" | "changedKeys" | "rolesOf" | "apps" | "featured" | "app" | "settingsFile" | "provider" | "backgroundList" | "signedList";
 /** What is read once. */
 export type ReadOnce = "categories" | "claimants" | "myHosts";
 /** What the person does. */
@@ -47,6 +47,11 @@ const role = (account: string, level: Role["level"], more: Partial<Role> = {}): 
 /** The sample: one person's dock on a small network. */
 const sample = () => ({
     account: "alice1",
+    /** The app the sample network's chain names as the one that bills, and the fuel it says for the account. */
+    billing: "vserver",
+    fuel: { enabled: true, token: 1, balance: "7200000", capacity: "10000000" } as Fuel,
+    /** The balance of each token the account holds, by the token's number. */
+    money: { 1: { amount: "40.0000", label: "psi" } } as Record<number, Money>,
     /** Every app the store lists. */
     listing: [
         card("tokens", "Wallet", "Your tokens: send, receive, and what is waiting for you.", "money"),
@@ -204,10 +209,14 @@ export const hooksDummy = () => {
 
     const hooks: HomeHooks = {
         connect: () => undefined,
+        isContact: () => watch("isContact", () => false),
         began(account) {
             if (account !== null) data.account = account;
             for (const value of [...open.keys()]) said(value);
         },
+        // (Whichever app is handed in: the sample has one fuel.)
+        fuel: () => watch("fuel", () => ({ ...data.fuel })),
+        money: (token) => watch("money", () => (data.money[token] ? { ...data.money[token] } : null)),
         changedKeys: watch("changedKeys", () => ({ keys: data.changedKeys.keys.map((k) => ({ ...k })), more: data.changedKeys.more, full: [...data.changedKeys.full] })),
         rolesOf: (who) => watch("rolesOf", () => (data.roles[who] ?? []).map((r) => ({ ...r }))),
         members: (service) => (onItem) => {
@@ -223,6 +232,10 @@ export const hooksDummy = () => {
                 return { cards: fit.slice(0, 24), more: fit.length > 24 };
             }),
         featured: watch("featured", () => cards(data.featured)),
+        pictures: async (names) => names.map(() => ""),
+        rings: async (names) => names.map(() => ({ svg: "", inside: 0 })),
+        portrait: watch("app", () => ""),
+        membership: () => watch("app", () => false),
         app: (account) => watch("app", () => data.listing.find((c) => c.account === account) ?? null),
         categories: () => once("categories", () => [...data.categories]),
         settingsFile: watch("settingsFile", () => data.settingsFile),
