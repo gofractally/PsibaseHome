@@ -1,6 +1,6 @@
 /* "Ways to use <network>" (ways.ts).
 
-   THE BUILD PUTS EVERY SHEET OF THE DOCK'S HOST IN ONE FILE, which both documents load. So every rule here is under
+   BOTH DOCUMENTS LOAD THE DOCK'S SHEETS (ways.html links the dock's app.css before this file). So every rule here is under
    `html.ways` (ways.html's root) with class names of its own (`w-…`): none reaches the dock's page, and the dock's
    rules for bare elements (`html, body`, `h1`) are answered here.
 

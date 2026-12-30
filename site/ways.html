@@ -16,6 +16,9 @@
         <!-- (The dock's manifest: this page shows how the dock is installed, and a browser offers its install question only to a page that names one. src/how.ts.) -->
         <link rel="manifest" href="/manifest.webmanifest" />
         <title>Ways to use this network</title>
+        <!-- The dock's own sheets first (the build writes them as app.css), as this page always had them; then the
+             sheets it shares with the dock's page, and last its own, which answers the dock's rules for bare elements. -->
+        <link rel="stylesheet" href="/app.css" />
         <link rel="stylesheet" href="/downloads.css" />
         <link rel="stylesheet" href="/how.css" />
         <link rel="stylesheet" href="/ways.css" />
