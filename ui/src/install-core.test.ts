@@ -107,7 +107,7 @@ describe("why the browser has not offered to install it", () => {
     });
 
     it("THE DOCK'S OWN MANIFEST, as built, passes every check this page makes of one, and names itself as the related web app, never preferred", () => {
-        const file = JSON.parse(fs.readFileSync(path.join(path.dirname(new URL(import.meta.url).pathname), "../public/manifest.webmanifest"), "utf8"));
+        const file = JSON.parse(fs.readFileSync(path.join(path.dirname(new URL(import.meta.url).pathname), "../../site/manifest.webmanifest"), "utf8"));
         expect(manifestProblems({ linked: true, fetched: "ok", name: file.name, shortName: file.short_name, startUrl: file.start_url, display: file.display, icons: file.icons.map((icon: { sizes: string; type: string; purpose: string }) => ({ ...icon, loaded: true })), preferRelated: file.prefer_related_applications === true })).toEqual([]);
         expect(file.related_applications).toEqual([{ platform: "webapp", url: "/manifest.webmanifest" }]);
         expect(file.prefer_related_applications).toBe(false);

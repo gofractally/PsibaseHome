@@ -2,8 +2,8 @@ import { describe, expect, it } from "vitest";
 
 // (THE OTHER SIDE, as it is in the tree: the supervisor's frame's own asker, and its rule for where a transaction
 // goes. What Home answers is fed to them, so that what an answer leads to is run and not read.)
-import { whereItGoes } from "../../../Supervisor/ui/src/host/acting";
-import { ROLE_ASK_MS, ROLE_DONE_MS, type RoleDoors, type RoleSubmitted, callAnswer, submitInRole } from "../../../Supervisor/ui/src/host/roles-submit";
+import { whereItGoes } from "#supervisor-host/acting";
+import { ROLE_ASK_MS, ROLE_DONE_MS, type RoleDoors, type RoleSubmitted, callAnswer, submitInRole } from "#supervisor-host/roles-submit";
 import { HELD_CONFIRMING, sendHold } from "./roles-core";
 import { ROLES_SUBMIT, ROLES_SUBMIT_REPLY, type SubmitAt, notAsYourself, submitAsked } from "./submit-asked";
 

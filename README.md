@@ -7,6 +7,50 @@ frame under its one bar. With no app in front it shows its own landing page
 through its welcome (decisions 21 and 22). gofractally/psibase#2444. What an app's page must do
 to run here is in `../Supervisor/DOCK-APPS.md`.
 
+## Where things are, and how it is built
+
+Home is an app in the layout the network's other app repositories have.
+`app.toml` says what it is, and the kit (`psidk`) builds the whole app folder
+from this repository alone:
+
+    psidk build . --out <folder>
+
+| What | Where |
+|---|---|
+| What the app is: its account, its client plugin, its page, the page's content policy | `app.toml` |
+| The three documents, the manifest, the icons, the styles two documents share, the opener's own policy (`_csp-paths`) | `site/` |
+| The page's sources. `main.ts` is the page's script; `opener.ts` and `ways.ts` are named by their documents | `ui/src/` |
+| Copies of the files of psibase and psio that the page uses, each listed with its origin in `SOURCES.md` | `ui/shared/`, `ui/common/`, `ui/psio/`, `ui/psibase/`, `tests/data/` |
+| The client plugin | `client-plugin/` |
+| The live queries: their texts, and the prepared modules the page is built with | `ui/src/queries/`, `ui/src/generated/` |
+| The command that prepares them, run by hand when a text or a schema changes; `ui/src/generated.test.ts` fails until it is | `node tools/prepare-queries.mjs <the kit's folder>` |
+| Two things the kit's build does not write, for whoever packs Home to carry: the routes of the site, and the action that makes the site public | `site-settings/_routes`, `postinstall.json` |
+
+The unit tests need Node, and the kit's tests run in a browser, so they keep
+the runner they had: `cd ui && npm install && npm test`, with a psibase
+checkout beside this repository or named by `PSIBASE` (`ui/vitest.config.mts`
+says which two of its sources are read). `npm run mock` builds the page the
+walks of `ui/e2e` open with sample data.
+
+What this layout does not have yet, because the kit has no way to say it:
+
+- **No service worker.** The worker's rule is that a new build is a new
+  worker, and it is handed the list of the built files for that. The kit gives
+  a script no such list and writes its files under fixed names. So
+  `site/sw.js` is the script that removes a worker, and `ui/src/build.ts` says
+  `WORKER = false`: no page kept for when there is no network, no "a new
+  version is ready". The worker's sources and tests are kept (`ui/src/sw.ts`,
+  `ui/src/sw-core.ts`).
+- **No type check and no lint in the build.** The rule that what the dock
+  keeps is read and written only through `kept.local` and `kept.tab` was a
+  lint rule; nothing runs it now.
+
+The rest of this page was written when Home sat in psibase's tree and names
+some files by their old places: `ui/index.html`, `ui/opener.html` and
+`ui/ways.html` are in `site/`; `ui/public/` is `site/`; `site-settings/_csp`
+and `_spa` are the `[pages]` table of `app.toml`; `ui/vite.config.mts` and
+`ui/sw-kill.js` are gone (the second is `site/sw.js`).
+
 ## What it is
 
 | Part | Where |

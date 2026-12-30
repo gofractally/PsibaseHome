@@ -3,7 +3,7 @@
 // reads as nothing. One thing is held by each test; the fault it holds off is named over it.
 import { describe, expect, it } from "vitest";
 // (The supervisor's own asker, as its frame uses it: submit-asked.test.ts drives it the same way.)
-import { type RoleDoors, submitInRole } from "../../../Supervisor/ui/src/host/roles-submit";
+import { type RoleDoors, submitInRole } from "#supervisor-host/roles-submit";
 import { NOT_READ, sendRead } from "./submit-read";
 
 const isApp = (name: unknown): name is string => typeof name === "string" && /^[a-z][a-z0-9-]*$/.test(name);

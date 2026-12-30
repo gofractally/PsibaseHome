@@ -648,7 +648,7 @@ describe("a layer's set of keys (roles-hooks wrap): the records as the superviso
     const told = (keys: unknown) => connectRolesSend(() => Promise.resolve({ service: "auth-sig", answer: { kind: "keys", keys, needed: 1 } }));
     // (A hash of doc/consensus/vectors/checkers.json, read and not copied: the second of its list of the default checkers.)
     const DEFAULTS = "the default checker of each key type (verify-k1, verify-r1, verify-384) with the three hashes";
-    const lists = (JSON.parse(readFileSync(new URL("../../../../../doc/consensus/vectors/checkers.json", import.meta.url), "utf8")) as { cases: { name: string; entries: { codeHash: string }[] }[] }).cases;
+    const lists = (JSON.parse(readFileSync(new URL("../../tests/data/checkers.json", import.meta.url), "utf8")) as { cases: { name: string; entries: { codeHash: string }[] }[] }).cases;
     const HASH = lists.find((c) => c.name === DEFAULTS)!.entries[1]!.codeHash;
     it("each key is carried as it came: the hash of its checker's code in one member, all 64 digits of it, the key in the other", async () => {
         told([{ checker: HASH, data: "0203" }]);

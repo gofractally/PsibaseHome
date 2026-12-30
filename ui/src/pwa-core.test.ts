@@ -182,7 +182,7 @@ describe("what installing is called: one source, the device's own place for it",
     });
     it("THE STRINGS ARE IN ONE PLACE: no other file of the dock's page writes a title of installing, or \"PWA\" for a person to read", () => {
         const here = path.dirname(new URL(import.meta.url).pathname);
-        const files = [...fs.readdirSync(here).filter((name) => /\.ts$/.test(name) && !/\.test\.ts$/.test(name) && name !== "pwa-core.ts").map((name) => path.join(here, name)), path.join(here, "../index.html"), path.join(here, "../ways.html")];
+        const files = [...fs.readdirSync(here).filter((name) => /\.ts$/.test(name) && !/\.test\.ts$/.test(name) && name !== "pwa-core.ts").map((name) => path.join(here, name)), path.join(here, "../../site/index.html"), path.join(here, "../../site/ways.html")];
         for (const file of files) {
             const text = fs.readFileSync(file, "utf8");
             // (Comments may say them; what is written to be shown may not.)
@@ -316,7 +316,7 @@ describe("the example of how to install", () => {
         expect(others).toContain("pwa.ts");
         expect(others).toContain("how.ts");
         expect(others).toContain("ways.ts");
-        const index = fs.readFileSync(path.join(here, "../index.html"), "utf8");
+        const index = fs.readFileSync(path.join(here, "../../site/index.html"), "utf8");
         for (const [name, text] of [...others.map((name): [string, string] => [name, fs.readFileSync(path.join(here, name), "utf8")]), ["index.html", index] as [string, string]]) {
             // (how.ts draws the entries of the browsers' menus, which carry the same names; a STEP is a sentence.)
             for (const step of ["Tap the Share", "Choose “Add to", "File menu", "sign in once, with", "sign in there once", "when the browser asks", "from your Home Screen", "from the Dock", "save, and share", "Save and Share", "page as app", "then “Install"]) expect(text.includes(step), `${name}: ${step}`).toBe(false);

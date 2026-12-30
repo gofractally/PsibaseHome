@@ -1,0 +1,16 @@
+{
+    "name": "home-ui-tests",
+    "private": true,
+    "version": "0.0.0",
+    "scripts": {
+        "mock": "vite build --config vite.mock.config.mts",
+        "test": "vitest run"
+    },
+    "devDependencies": {
+        "@types/node": "^22.15.0",
+        "react": "^19.1.0",
+        "react-dom": "^19.1.0",
+        "vite": "^5.4.1",
+        "vitest": "2.1.9"
+    }
+}
