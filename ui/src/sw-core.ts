@@ -2,7 +2,7 @@
 // requests it answers and from where, and the manifest as it sends it.
 // README, "Installed as an app".
 
-import listed from "../../site/_routes?raw";
+import listed from "../../site-settings/_routes?raw";
 
 /** One file of the shell and what its content hashes to (made at build time: vite.config.mts). */
 export type Entry = { url: string; revision: string };
