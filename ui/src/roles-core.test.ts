@@ -172,7 +172,7 @@ const pay: Action = { sender: "", service: "wallet", method: "pay", data: { to: 
  * the second; two the sets do not name.
  */
 const DEFAULTS = "the default checker of each key type (verify-k1, verify-r1, verify-384) with the three hashes";
-const LISTS = (JSON.parse(readFileSync(new URL("../../../../../doc/consensus/vectors/checkers.json", import.meta.url), "utf8")) as { cases: { name: string; entries: { codeHash: string }[] }[] }).cases;
+const LISTS = (JSON.parse(readFileSync(new URL("../../tests/data/checkers.json", import.meta.url), "utf8")) as { cases: { name: string; entries: { codeHash: string }[] }[] }).cases;
 const HASHES = LISTS.find((c) => c.name === DEFAULTS)!.entries.map((entry) => entry.codeHash);
 const CODE = HASHES[1]!;
 const OTHER_CODE = HASHES[0]!;

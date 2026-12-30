@@ -7,8 +7,8 @@
 //
 // NO APP IS NAMED IN HOME FOR THIS: an account's "Sign-in & security" page lives at the account's own auth service,
 // whichever the accounts service says that is (`authServiceOf`). The names below are the dummy story's data.
-import { accountNamePattern, appNamePattern } from "../../../../shared-ui/lib/account-form.ts";
-import { accountNumberFromString } from "../../../CommonApi/common/packages/common-lib/src/account-number";
+import { accountNamePattern, appNamePattern } from "../shared/lib/account-form.ts";
+import { accountNumberFromString } from "../common/account-number";
 import { type Who, throughHome } from "./asks";
 import type { Watch } from "./hooks";
 import { type RoleKey, type WorkingState, couldNotAsk, roleKeysOf, roleUse } from "./roles-core";

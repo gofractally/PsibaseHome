@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 
-import { PjsonObject, pjsonEncode } from "../../../../../external/psio/js/src/pjson";
+import { PjsonObject, pjsonEncode } from "../psio/pjson";
 import { type Downloads, type Platform, buttonOf, fileAddress, filesHost, notBuilt, listAddress, offerOf, platformName, platformOf, readDownloads, sizeText } from "./downloads-core";
 import { readPjson } from "./pjson";
 

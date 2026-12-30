@@ -2,7 +2,7 @@
 // is: the network's profile (Branding's PROFILE.md) and the list of the desktop app's downloads (downloads-core.ts).
 // THE DECODER IS PSIO'S OWN (the source the build fetches to external/psio): no byte is read by hand here. This file
 // only turns what it gives into objects, lists, text and numbers.
-import { PjsonObject, PjsonRows, PjsonString, pjsonDecode } from "../../../../../external/psio/js/src/pjson";
+import { PjsonObject, PjsonRows, PjsonString, pjsonDecode } from "../psio/pjson";
 
 const text = new TextDecoder();
 const key = (name: string | PjsonString) => (typeof name === "string" ? name : text.decode(name.bytes));

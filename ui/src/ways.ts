@@ -11,7 +11,6 @@ import { downloadBlock, downloads } from "./downloads";
 import { deviceNow, howTo, installing, shellKept } from "./how";
 import { type Level, type LevelSeen, installedGains, keepsOf, levelOf, nextLevel } from "./pwa-core";
 import { type Claims, type Mode, type WayId, APP, COLUMNS, COMPARE, COMPARE_NOTE, INSTALLED_NOTE, LEAD, MODES, NOT_BUILT, UNCHECKED_NOTE, columnName, networkOf, say, titleOf, titleOfWay, uncheckedHere, way } from "./ways-core";
-import "./ways.css";
 
 type Child = Node | string;
 const el = <K extends keyof HTMLElementTagNameMap>(tag: K, attrs: Record<string, string> = {}, ...children: Child[]) => {

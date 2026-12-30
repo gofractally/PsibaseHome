@@ -1,7 +1,7 @@
 import { createHash } from "node:crypto";
 import { describe, expect, it } from "vitest";
 
-import { PjsonObject, pjsonEncode } from "../../../../../external/psio/js/src/pjson";
+import { PjsonObject, pjsonEncode } from "../psio/pjson";
 import { BRAND_KEY, brandKeeper, byId, digestOf, imageType, keptBrand, names, readProfile } from "./brand-core";
 import { readPjson } from "./pjson";
 

@@ -1,6 +1,6 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 
-import { QUIET_ATTRIBUTES, WORDS_A_MANAGER_READS } from "../../../CommonApi/common/packages/common-lib/src/quiet-field";
+import { QUIET_ATTRIBUTES, WORDS_A_MANAGER_READS } from "../common/quiet-field";
 import { type AddDoings, type AddParts, type May, addLands, addRowShown, addText, cantAdd, mayAdd, mountAddField, whyNot } from "./add-field";
 import { nextAsked, parse, welcomeAsked } from "./desk";
 import { type ListState, mayChange } from "./grid";

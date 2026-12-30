@@ -5,7 +5,7 @@
 // pwa.ts hand them the door's two stores.
 import { describe, expect, it } from "vitest";
 
-import { openSettings } from "../../../CommonApi/common/packages/common-lib/src/settings";
+import { openSettings } from "../common/settings";
 import { ID_WAIT_MS, askNode, chainAsker, chainIdOf, deviceStores, filedName, startGate } from "./by-network";
 import { HOME_SETTINGS, type HomeSettings, ICONS_KEY, STORE_KEY, cleanSettings, goneApps, opened, read, readIcons, settingsKeyOf } from "./desk";
 import { START_KEY, startCopy } from "./grid";

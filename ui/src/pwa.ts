@@ -24,7 +24,8 @@
 // when the account signs out). THAT ADDRESS IS FILED BY NETWORK
 // (by-network.ts): it names a place of an app, and on another chain under
 // the same host name that app's name may be another service.
-import { account, preferences } from "@psibase/common-lib/account";
+import { WORKER } from "./build";
+import { account, preferences } from "@psibase/common-lib";
 
 import { brand } from "./brand";
 import type { Kept } from "./by-network";
@@ -470,9 +471,7 @@ const applyUpdate = () => {
 };
 
 /** Whether this build has a worker. Off (`HOME_WORKER=off`): none is registered, and one in place is asked to look for its replacement, which removes it (sw-kill.js). */
-declare const __HOME_WORKER__: boolean;
-const WORKER = typeof __HOME_WORKER__ === "undefined" || __HOME_WORKER__;
-if (import.meta.env.PROD && !WORKER && "serviceWorker" in navigator)
+if (!WORKER && "serviceWorker" in navigator)
     void (async () => {
         // (Not left to the browser's timing: this page is the build with no worker, so whatever worker is registered is
         // removed here, with what it kept. The page goes on as it is; nothing is loaded again.)
@@ -484,7 +483,7 @@ if (import.meta.env.PROD && !WORKER && "serviceWorker" in navigator)
         for (const name of await caches.keys()) if (name.startsWith("home-")) await caches.delete(name);
     })().catch(() => undefined);
 
-if (import.meta.env.PROD && WORKER && "serviceWorker" in navigator) {
+if (WORKER && "serviceWorker" in navigator) {
     const workers = navigator.serviceWorker;
     const had = !!workers.controller;
     workers.addEventListener("controllerchange", () => {

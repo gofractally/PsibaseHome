@@ -18,7 +18,7 @@
 // the word and says that all is gone, and then its records in the sample ARE gone (the switches, the lines, the rows
 // above). The test's or the mock's hand puts it to say otherwise: that it does not take the word or has not come up
 // (`eraseTakes`), a failure, or nothing yet (`eraseSays`: an erasing that runs).
-import { appNamePattern } from "../../../../shared-ui/lib/account-form.ts";
+import { appNamePattern } from "../shared/lib/account-form.ts";
 import type { BackgroundActed, BackgroundAsked, BackgroundOver, BackgroundRow, BackgroundWhy, ChangedKey, ErasedSaid, HomeHooks, Receipt, SignedAsked, SignedElsewhere, SignedLine, SignedMissed, SignedOver, SignedRow, SignedWhy, Watch } from "./hooks";
 import type { Role } from "./roles-hooks";
 import { elsewhereOf } from "./signed-wire";

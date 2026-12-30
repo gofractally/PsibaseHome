@@ -4,7 +4,7 @@
 // (rust/psibase_client_plugin/tests/data/message-envelope.hex, written by the Rust test and read by
 // ./peer-schema.test.ts). No byte is laid out by hand here.
 // (A file of its own: psio is most of what this weighs; the dock loads it with ./intro-codec.ts.)
-import { bool, boundedList, boundedUtf8, bytes, optional, record, u32, u64 } from "../../../../../external/psio/js/src/types";
+import { bool, boundedList, boundedUtf8, bytes, optional, record, u32, u64 } from "../psio/types";
 
 import type { Header, Published, SchemaCodec } from "./peer-schema";
 

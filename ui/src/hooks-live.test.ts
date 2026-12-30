@@ -6,13 +6,13 @@ import fs from "fs";
 import path from "path";
 import { afterEach, describe, expect, it, vi } from "vitest";
 
-import { loadSchema, prepareArtifact } from "../../../../../external/psio/js/src/index";
-import { type PqlResponse, loadPrepared } from "../../../../../external/psio/js/src/pql-prepared";
+import { loadSchema, prepareArtifact } from "../psio/index";
+import { type PqlResponse, loadPrepared } from "../psio/pql-prepared";
 import type { LiveItem } from "./carry";
 import type { BackgroundActed, BackgroundAsked, BackgroundOver, BackgroundRow, BackgroundSaid, Door, ErasedSaid, HomeHooks, Live, SignedAsked, SignedElsewhere, SignedLine, SignedMissed, SignedOver, SignedSaid, Watch } from "./hooks";
 import { STORE_PAGE, type Queries, hooksLive } from "./hooks-live";
 import { PREPARED } from "./prepared";
-import providerQuery from "./queries/profiles/provider.graphql";
+import providerQuery from "./generated/profiles/provider";
 import { COULD_NOT_ASK, SESSION_ENDED } from "./roles-core";
 import { NO_LONGER_ASKED, asked as firstOf } from "./watch";
 
@@ -684,7 +684,7 @@ describe("where an account is reached (its provider): ANSWERED LIVE by the profi
 });
 
 describe("the store: ANSWERED LIVE by the App Store's plugin, as that app's own view", () => {
-    const PUBLISHED = { appstore: "../../../AppStore/client-plugin/api/schema.bin" };
+    const PUBLISHED = { appstore: "./queries/appstore/schema.bin" };
     /** A query text prepared here, by psio's compiler, against the schema `app`'s plugin publishes: what the build's own preparing has to come to. */
     const preparedHere = (app: keyof typeof PUBLISHED, text: string) => loadPrepared<object, unknown>(prepareArtifact(loadSchema(new Uint8Array(fs.readFileSync(path.resolve(__dirname, PUBLISHED[app])))), text));
     const CARD = "account name line icon";

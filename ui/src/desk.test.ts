@@ -2,10 +2,10 @@ import { readFileSync } from "node:fs";
 
 import { describe, expect, it } from "vitest";
 
-import names from "../../../../../rust/psibase_client_plugin/apps.txt?raw";
-import page from "../index.html?raw";
+import names from "../psibase/apps.json";
+import page from "../../site/index.html?raw";
 
-import { openSettings } from "../../../CommonApi/common/packages/common-lib/src/settings";
+import { openSettings } from "../common/settings";
 import { type HomeSettings, comesBack, HOME_SETTINGS, accountWays, asksAllowing, asksBlocking, goneApps, mayAsk, cleanSettings, mayReachClosed, mayUseMedia, frameAllow, settingsKeyOf, MAX_APPS, MAX_FAVS, MAX_ICON, appsOf, isIcon, readIcons, markPicture, address, closed, deskOf, isRoute, opened, originOf, parse, read, said, widthClass, whyNotShown, parted, partedNote, noteLines, isWelcomeRoute, welcomeAsked, welcomeSteps, STORE_KEY, isShown, makeFront, welcomeOnStart, ownPagePaints, waitsPlain, welcomeLater, welcomeUnderWay, waitingWelcomeFires, welcomeEnds } from "./desk";
 import { type Known, whatGoes } from "./what-goes";
 

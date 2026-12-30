@@ -27,7 +27,7 @@
 //
 // Nothing here draws by itself or knows the page: the parts are handed in (`mountAddField`), and so is everything
 // the row does (`AddDoings`), as main.ts binds it.
-import { quietField } from "../../../CommonApi/common/packages/common-lib/src/quiet-field";
+import { quietField } from "../common/quiet-field";
 import { strayWords } from "./arrive";
 import { CANT_APPS, type ListState, mayChange } from "./grid";
 import { networkWords } from "./host-link";

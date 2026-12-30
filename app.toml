@@ -1,0 +1,34 @@
+# Home, the dock: the app of the account `home`. One page that shows who is
+# signed in and the network's apps, and runs each app's own page in a frame
+# under its one bar; and a client plugin that keeps the dock's settings file
+# in the person's own files.
+account = "home"
+
+# client-plugin/, with its interface in client-plugin/api/.
+[plugin]
+
+# The page is bundled from one file into site/index.html. The two other
+# documents of the site (site/opener.html, site/ways.html) each name their
+# own script under ui/. Every address of the dock is the one page
+# (`single-page`; site/_routes lists the places that are it whatever their
+# ending).
+[pages]
+source = "site"
+entry = "ui/src/main.ts"
+single-page = true
+
+# The lines in which the dock's policy is not the one every app's pages get.
+# The opener's own policy (it is framed by the dock) is site/_csp-paths.
+[pages.policy]
+style-src = "'self'"
+connect-src = "'self' ws://x-intro.{{root}} wss://x-intro.{{root}}"
+frame-src = "{{root}} *.{{root}}"
+frame-ancestors = "'none'"
+form-action = "'none'"
+
+[dependencies]
+supervisor = "The one frame that runs every app's client plugin for the dock."
+vault = "Seals and opens the dock's own settings for the account in use."
+accounts = "Says who is signed in and which accounts a person may act as."
+appstore = "The apps of the network and of the account, asked of the store's client plugin."
+profiles = "The name and the picture an account shows."

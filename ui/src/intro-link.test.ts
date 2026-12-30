@@ -5,8 +5,8 @@ import { describe, expect, it } from "vitest";
 import { IDLE_MS, RESULT_WAIT_MS, RETRY_MS, type Delivery, type SocketLike, introLink } from "./intro-link";
 import { introCodec, resolvedIntroCodec } from "./intro-codec";
 import { KIND, type IntroCodec, type Request } from "./intro-wire";
-import * as psio from "../../../../../external/psio/js/src/index";
-import { accountNumber } from "../../../CommonApi/common/packages/common-lib/src/account-number";
+import * as psio from "../psio/index";
+import { accountNumber } from "../common/account-number";
 
 const settle = async () => {
     for (let i = 0; i < 12; ++i) await Promise.resolve();

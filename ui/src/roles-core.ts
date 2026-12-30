@@ -6,7 +6,7 @@
 //
 // WHAT AN APP IS TOLD is the account in use and the level, and NEVER THE PERSON (`appSession`): an app presents the
 // same interface whichever member is browsing.
-import { accountNamePattern } from "../../../../shared-ui/lib/account-form.ts";
+import { accountNamePattern } from "../shared/lib/account-form.ts";
 import type { Action, Level } from "./roles-hooks";
 
 /** One role entered: the account, its name for people, and the level the step into it gave. */

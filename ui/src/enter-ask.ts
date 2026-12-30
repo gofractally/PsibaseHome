@@ -34,8 +34,8 @@
 // and a name whose code does not fit the number is hashed: the text of that number is `#...`, not the name, and it is
 // that text the registry and the accounts service answer an account as. So what is asked is held against what they
 // list BY NUMBER (`sameAccount`): the name and the text of its number are one account, and no two texts are compared.
-import { accountNamePattern } from "../../../../shared-ui/lib/account-form.ts";
-import { accountNumberFromString } from "../../../CommonApi/common/packages/common-lib/src/account-number";
+import { accountNamePattern } from "../shared/lib/account-form.ts";
+import { accountNumberFromString } from "../common/account-number";
 
 export const ENTER_ACCOUNT = "enter-account";
 

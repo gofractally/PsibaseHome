@@ -1,0 +1,8 @@
+{
+  "name": "Home",
+  "summary": "The dock: your account and your apps on one page, each app in a frame.",
+  "category": "network",
+  "links": {
+    "source": "https://github.com/gofractally/PsibaseHome"
+  }
+}

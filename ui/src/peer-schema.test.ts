@@ -8,7 +8,7 @@ import { PEER_SCHEMA_STRICT, REFETCH_MS, schemaCheck } from "./peer-schema";
 import { MessageEnvelope, schemaCodec } from "./peer-schema-codec";
 
 const vectors = Object.fromEntries(
-    readFileSync(new URL("../../../../../rust/psibase_client_plugin/tests/data/message-envelope.hex", import.meta.url), "utf8")
+    readFileSync(new URL("../../tests/data/message-envelope.hex", import.meta.url), "utf8")
         .trim()
         .split("\n")
         .map((line) => {

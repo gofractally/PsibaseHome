@@ -16,11 +16,11 @@
 // What a reader hears: the stage is one picture whose text is the steps, and the steps follow as a list. Nothing is
 // said by colour alone (the step that is on is also heavier and marked `aria-current`; the entry to press is also
 // heavier and ringed).
+import { WORKER } from "./build";
 import { gather } from "./install";
 import { type Diagnosis, type Facts, diagnose } from "./install-core";
 import { type Example, type Way, browserName, browserOf, exampleOf, shellKeptOf, wayOf } from "./pwa-core";
 import { networkOf, providerOf } from "./ways-core";
-import "./how.css";
 
 type InstallQuestion = Event & { prompt(): Promise<unknown>; userChoice: Promise<{ outcome: "accepted" | "dismissed" }> };
 
@@ -81,9 +81,8 @@ navigator.serviceWorker?.addEventListener("controllerchange", () => {
     changed();
 });
 
-declare const __HOME_WORKER__: boolean;
 /** Whether the worker holds the shell: this build has one (`HOME_WORKER=off` has none), and it controls this page. */
-export const shellKept = () => shellKeptOf({ build: typeof __HOME_WORKER__ === "undefined" || __HOME_WORKER__, controlled: !!navigator.serviceWorker?.controller });
+export const shellKept = () => shellKeptOf({ build: WORKER, controlled: !!navigator.serviceWorker?.controller });
 
 export const installing = {
     /** How this browser installs, now. */

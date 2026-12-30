@@ -8,7 +8,7 @@
 // NO TEXT OF AN APP'S IS IN ANY OF THEM: an app is its account's name, and nothing else of it is read.
 //
 // Nothing here touches the page, and nothing runs on a clock.
-import { accountNamePattern, appNamePattern } from "../../../../shared-ui/lib/account-form.ts";
+import { accountNamePattern, appNamePattern } from "../shared/lib/account-form.ts";
 import type { SignedAsked, SignedElsewhere, SignedLine, SignedMissed, SignedOver, SignedRow, SignedSaid, SignedWhy } from "./hooks";
 
 /** The most apps a list is read for: more than any account has. */
