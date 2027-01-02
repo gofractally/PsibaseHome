@@ -542,3 +542,9 @@ IDs using the exact submodule checkout.
 
 Prepare the new pin, run `sh tools/site-package.sh home --as-the-pin`,
 then run Home's tests and rebuild the psinet package from committed source.
+
+## Signup trial 2
+
+Psibase commit `98681bcbfc4cbb61b99ff28336bab624145cb9f1` supplies Home and CommonApi.
+The activation trial connects Home to the stock enrollment, activation and entry flow.
+Psinet retains its dock integrations. The stock source trees are recorded in `upstream.trees`.
