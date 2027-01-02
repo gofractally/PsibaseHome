@@ -34,6 +34,7 @@ import type { PqlPrepared, PqlResponse } from "../../../../../external/psio/js/s
 import { accountNamePattern, appNamePattern } from "../../../../shared-ui/lib/account-form.ts";
 import { ACCOUNTS_APP, CONTACTS_APP, HOSTS_APP, KEY_ROOTS_APP, PROFILE_APP, REGISTRY_APP, WALLET_APP } from "./asks";
 import { DOCK } from "./carry";
+import { fromHex, toHex } from "./hex";
 const CONTACTS_CHANGED = "contacts_changed";
 import type { BackgroundActed, BackgroundAsked, BackgroundOver, BackgroundRow, ChangedKey, ChangedKeys, Door, Fuel, HomeHooks, Live, Money, Profile, Receipt, SignedAsked, SignedElsewhere, SignedLine, SignedMissed, SignedOver, Watch } from "./hooks";
 import { claimantsOf } from "./hosts-core";
@@ -137,16 +138,6 @@ const moneyOf = (token: number, held: { text?: unknown } | null | undefined, of:
     const decimals = typeof of?.precision === "number" && Number.isInteger(of.precision) && of.precision >= 0 && of.precision <= 18 ? of.precision : undefined;
     const amount = text !== "0" ? text : decimals === undefined ? "" : decimals ? `0.${"0".repeat(decimals)}` : "0";
     return !amount || !label ? null : { amount, label };
-};
-
-const toHex = (bytes: Uint8Array) => Array.from(bytes, (b) => b.toString(16).padStart(2, "0")).join("");
-/** (A plugin's answer writes a file's bytes as hex in capitals: read either way.) */
-const fromHex = (text: string) => {
-    const hex = text.toLowerCase();
-    if (hex.length % 2 || /[^0-9a-f]/.test(hex)) throw new Error("not bytes");
-    const out = new Uint8Array(hex.length / 2);
-    for (let i = 0; i < out.length; ++i) out[i] = parseInt(hex.slice(2 * i, 2 * i + 2), 16);
-    return out;
 };
 
 export const hooksLive = (prepared: () => Promise<Queries> = PREPARED): HomeHooks => {

@@ -542,3 +542,9 @@ IDs using the exact submodule checkout.
 
 Prepare the new pin, run `sh tools/site-package.sh home --as-the-pin`,
 then run Home's tests and rebuild the psinet package from committed source.
+
+## Signup trial 1b
+
+Psibase commit `7bbd82ff73fb4773c784f0ad2e252dcd9dcc2224` supplies Home and CommonApi.
+The enrollment trial returns the two new public keys with the result. Membership stays pending.
+Psinet retains its dock integrations. The stock source trees are recorded in `upstream.trees`.
