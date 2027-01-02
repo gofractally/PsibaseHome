@@ -1,6 +1,6 @@
 // roles-x.mjs <port> : WHAT AN ORDINARY APP'S CALLS TO THE HOST'S AND THE TRANSACTION'S PLUGINS ARE ANSWERED IN A ROLE.
 // A person enters a team (auth-multi, 1 of 2). From the page of an ordinary app (profiles, told the team) every
-// export of host:* and transact:plugin that answers a name, a token or a header is called, with the real plugins on
+// export of host:* and transact:query-auth that answers a name, a token or a header is called, with the real plugins on
 // my scratch chain; NONE OF THE ANSWERS MAY CARRY THE PERSON (their account name, plain or inside a token's parts).
 // The same calls as the person, before the role, are the control: there the person IS answered.
 // AND THE VAULT: in the role every export of host:vault that reads or uses the person's secrets must be REFUSED in
@@ -35,7 +35,7 @@
 //   `psibase files upload <folder> -S key-roots --to /site`), and the package is installed again afterwards
 //   (`psibase install --reinstall KeyRoots`). A scratch chain only.>
 //   node roles-x.mjs <port>
-// (ROLES_BUILD and ROLES_CHAIN are what tools/apps-demo/fuel.sh takes: the team needs fuel to be an account in use,
+// (ROLES_FUEL is psinet's tools/fuel.sh, and ROLES_BUILD and ROLES_CHAIN are what it takes: the team needs fuel to be an account in use,
 // and the account that makes it pays for what it sends.)
 // (IT IS RUN IN THE TREE: the names' coder and the way an invitation is accepted are other packages' (Tokens
 // ui/e2e/names.mjs, MultiAuth ui/e2e/accept-invite.mjs), taken from where they are. lib.mjs asks for `playwright-core`
@@ -50,12 +50,11 @@ import { HOME, person, signUpAtWww, rand, T, browser, frameOf } from "./lib.mjs"
 import { walkLimit } from "./walk-limit.mjs";
 import fs from "node:fs";
 import path from "node:path";
-import { fileURLToPath } from "node:url";
 import { kindOf, readableName } from "../../../Tokens/ui/e2e/names.mjs";
 import { acceptInvitation } from "../../../../system/MultiAuth/ui/e2e/accept-invite.mjs";
 const need = (name) => process.env[name] || (console.error(`roles-x: ${name} is not set (see the top of this file)`), process.exit(2));
 const A = ["-a", `http://${process.env.PSIBASE_HOST}/`, "--proxy", `unix:${need("ROLES_SOCKET")}`];
-const FUEL = process.env.ROLES_FUEL || fileURLToPath(new URL("../../../../../tools/apps-demo/fuel.sh", import.meta.url));
+const FUEL = need("ROLES_FUEL");
 const cli = (args, input) => execFileSync(process.env.PSIBASE, [...args, ...A], { input, encoding: "utf8", stdio: ["pipe", "pipe", "pipe"] });
 /**
  * THE TREASURY (the first producer's balance of the network's token, which every account this walk makes is given
@@ -115,7 +114,6 @@ const calls = (as) => [
     ["host", "vault", "keys", "status", []],
     ["host", "vault", "keys", "listImported", []],
     ["transact", "query-auth", "api", "getQueryToken", [APP, as]],
-    ["transact", "plugin", "authorized", "graphql", ["{ __typename }"]],
 ];
 /** THE VAULT'S EXPORTS THAT READ OR USE THE PERSON'S SECRETS: called in the role only (as the person some would make or ask for things). */
 const KEY = { seed: "walk", suite: "slip10-p256-v1", path: [0x80000000], tweak: null };
